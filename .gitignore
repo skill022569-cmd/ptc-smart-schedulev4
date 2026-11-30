@@ -7,3 +7,5 @@ LOCAL_CREDENTIALS_NOTE.md
 *.log
 .DS_Store
 coverage/
+.vercel
+.env*

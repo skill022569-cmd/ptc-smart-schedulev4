@@ -232,7 +232,6 @@ async function fetchBaseSnapshot(versionId: string | undefined): Promise<BaseSna
     otRows,
     eligRows,
     fbRows,
-    ccRows,
     versionRows,
     runRows,
     ruleRows,
@@ -262,7 +261,6 @@ async function fetchBaseSnapshot(versionId: string | undefined): Promise<BaseSna
     db.select().from(offeringTeachers),
     db.select().from(teacherSubjectEligibility),
     db.select().from(fixedBlocks),
-    db.select().from(constraintConfigs),
     db.select().from(scheduleVersions).orderBy(desc(scheduleVersions.createdAt)).limit(VERSIONS_LIMIT),
     db.select().from(schedulingRuns).orderBy(desc(schedulingRuns.startedAt)).limit(RUNS_LIMIT),
     db.select().from(challengeRules).orderBy(desc(challengeRules.createdAt)),
@@ -380,7 +378,9 @@ async function fetchBaseSnapshot(versionId: string | undefined): Promise<BaseSna
     fixedBlocks: fbRows,
     items,
     itemTeachers,
-    constraintConfigs: ccRows,
+    // constraint_configs rows are only ever written as canonical copies of the built-in
+    // profiles, so read the profiles themselves: a stale copy would hide preset changes.
+    constraintConfigs: [],
   };
 
   return {

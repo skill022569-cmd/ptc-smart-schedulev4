@@ -30,11 +30,10 @@ describe('Constraint Catalog & Built-in Profiles', () => {
 
   it('configures `competition` profile with Core 10 Hard / 10 Soft and `default` with all Hard + S01-S07', () => {
     const comp = resolveProfile('competition');
-    expect(activeCodes(comp, 'hard')).toEqual(['H01', 'H02', 'H03', 'H04', 'H07', 'H18', 'H19', 'H20', 'H21']);
+    expect(activeCodes(comp, 'hard')).toEqual(['H01', 'H02', 'H03', 'H04', 'H06', 'H07', 'H18', 'H19', 'H20', 'H21']);
     expect(activeCodes(comp, 'soft').sort()).toEqual(
       ['H05', 'H09', 'S01', 'S06', 'S08', 'S09', 'S10', 'S11', 'S12', 'S13'].sort(),
     );
-    expect(comp.H06.mode).toBe('off');
     expect(comp.H08.mode).toBe('off');
     expect(comp.H13.mode).toBe('off');
 

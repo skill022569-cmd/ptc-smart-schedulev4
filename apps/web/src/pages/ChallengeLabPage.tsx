@@ -1,32 +1,74 @@
 import { useEffect, useState } from 'react';
-import { Plus, Sparkles, Trash2, Wrench } from 'lucide-react';
+import { Dices, Plus, Sparkles, Trash2, Wrench } from 'lucide-react';
 import { api } from '../lib/api';
-import type { ChallengeApplyResponse, ChallengeCategory, ChallengeImpactResponse, ChallengeRule } from '../types/ui';
+import type { ChallengeApplyResponse, ChallengeCategory, ChallengeImpactResponse, ChallengeRule, ScheduleWorkspacePayload } from '../types/ui';
 
-const RULE_OPTIONS: Record<ChallengeCategory, Array<{ type: string; label: string; defaultParams: string }>> = {
+/** Who a rule applies to; the engine reads `<key>: [ids]` and treats a missing target as everyone. */
+type TargetKind = 'group' | 'room' | 'subject' | 'teacher';
+const TARGET_KEY: Record<TargetKind, string> = { group: 'group_ids', room: 'room_ids', subject: 'subject_ids', teacher: 'staff_ids' };
+const TARGET_LABEL: Record<TargetKind, string> = { group: 'กลุ่มเรียน', room: 'ห้อง', subject: 'รายวิชา', teacher: 'ครู' };
+
+interface RuleOption {
+  type: string;
+  label: string;
+  defaultParams: string;
+  target?: TargetKind;
+  /** Preference-type rules stay Soft; everything else is a Hard rule. */
+  soft?: boolean;
+}
+
+const RULE_OPTIONS: Record<ChallengeCategory, RuleOption[]> = {
   time: [
-    { type: 'block_slots', label: 'ล็อกคาบกิจกรรม (H08)', defaultParams: '{"days":[3],"periods":[7,8]}' },
-    { type: 'group_lunch', label: 'พักกลางวันเหลื่อมเวลา (H06)', defaultParams: '{"lunch_period":4}' },
-    { type: 'group_days', label: 'จำกัดวันเรียน เช่น ทวิภาคี (H10)', defaultParams: '{"days":[1,2,3]}' },
+    { type: 'block_slots', label: 'ล็อกคาบกิจกรรม (H08)', defaultParams: '{"days":[3],"periods":[7,8]}', target: 'group' },
+    { type: 'group_lunch', label: 'พักกลางวันเหลื่อมเวลา (H06)', defaultParams: '{"lunch_period":4}', target: 'group' },
+    { type: 'group_days', label: 'จำกัดวันเรียน เช่น ทวิภาคี (H10)', defaultParams: '{"days":[1,2,3]}', target: 'group' },
     { type: 'add_slots', label: 'เพิ่มภาคค่ำ/เสาร์-อาทิตย์ (H16)', defaultParams: '{"days":[1,2,3,4,5],"periods":[10,11],"max_days":2}' },
   ],
   room: [
-    { type: 'room_closed', label: 'ปิดห้อง/แล็บไฟดับ (H07)', defaultParams: '{"days":[3],"periods":[1,2,3,4]}' },
-    { type: 'room_capacity', label: 'เปลี่ยนความจุห้อง (H04)', defaultParams: '{"capacity":25}' },
+    { type: 'room_closed', label: 'ปิดห้อง/แล็บไฟดับ (H07)', defaultParams: '{"days":[3],"periods":[1,2,3,4]}', target: 'room' },
+    { type: 'room_capacity', label: 'เปลี่ยนความจุห้อง (H04)', defaultParams: '{"capacity":25}', target: 'room' },
     { type: 'room_type_strict', label: 'บังคับห้องตรงประเภทเป็น Hard (H05)', defaultParams: '{}' },
     { type: 'building_gap', label: 'ย้ายอาคารต้องเว้นคาบ (H12)', defaultParams: '{"gap":1}' },
   ],
   subject: [
-    { type: 'consecutive', label: 'บังคับเรียนคาบติดกันเป็น Hard (H09)', defaultParams: '{}' },
-    { type: 'spread_days', label: 'กระจายวันไม่ซ้ำ (S02)', defaultParams: '{"weight":15}' },
-    { type: 'time_of_day', label: 'บังคับช่วงเช้า/บ่าย (S03)', defaultParams: '{"preference":"morning","weight":12}' },
+    { type: 'consecutive', label: 'บังคับเรียนคาบติดกันเป็น Hard (H09)', defaultParams: '{}', target: 'subject' },
+    { type: 'spread_days', label: 'กระจายวันไม่ซ้ำ (S02)', defaultParams: '{"weight":15}', soft: true },
+    { type: 'time_of_day', label: 'ควรเรียนช่วงเช้า/บ่าย (S03)', defaultParams: '{"preference":"morning","weight":12}', target: 'subject', soft: true },
   ],
   teacher: [
-    { type: 'teacher_day_off', label: 'วันหยุดเตรียมสอนของครู (H15)', defaultParams: '{"day":5}' },
-    { type: 'teacher_limits', label: 'จำกัดคาบสอนต่อวัน/ติดกัน (H13/H14)', defaultParams: '{"max_daily":6,"max_consecutive":3}' },
-    { type: 'teacher_window', label: 'ครูพิเศษสอนได้เฉพาะบางคาบ (H07)', defaultParams: '{"days":[2,4],"periods":[6,7,8]}' },
+    { type: 'teacher_leave', label: 'ครูลา/ไม่ว่างบางคาบ (H07)', defaultParams: '{"days":[3],"periods":[1,2,3,4]}', target: 'teacher' },
+    { type: 'teacher_day_off', label: 'วันหยุดเตรียมสอนของครู (H15)', defaultParams: '{"day":5}', target: 'teacher' },
+    { type: 'teacher_limits', label: 'จำกัดคาบสอนต่อวัน/ติดกัน (H13/H14)', defaultParams: '{"max_daily":6,"max_consecutive":3}', target: 'teacher' },
+    { type: 'teacher_window', label: 'ครูพิเศษสอนได้เฉพาะบางคาบ (H07)', defaultParams: '{"days":[2,4],"periods":[6,7,8]}', target: 'teacher' },
   ],
 };
+
+const CATEGORIES: ChallengeCategory[] = ['time', 'room', 'subject', 'teacher'];
+const pick = <T,>(list: readonly T[]): T | undefined => list[Math.floor(Math.random() * list.length)];
+
+type Ctx = ScheduleWorkspacePayload['context'];
+/** [id, label] choices for a target kind, from the current timetable's data. */
+function targetChoices(ctx: Ctx | null, kind: TargetKind): Array<[string, string]> {
+  if (!ctx) return [];
+  const list: Array<[string, string]> =
+    kind === 'group'
+      ? ctx.studentGroups.map((g) => [g.id, g.groupCode])
+      : kind === 'room'
+        ? ctx.rooms.map((r) => [r.id, r.roomCode])
+        : kind === 'subject'
+          ? ctx.subjects.map((s) => [s.id, `${s.subjectCode} ${s.subjectName}`])
+          : ctx.staff.map((s) => [s.id, s.fullName]);
+  return list.sort((a, b) => a[1].localeCompare(b[1], 'th'));
+}
+
+/** A drawn rule keeps the option's params but moves single-day params to a random weekday. */
+function drawParams(defaults: string): Record<string, unknown> {
+  const p = JSON.parse(defaults) as Record<string, unknown>;
+  const day = 1 + Math.floor(Math.random() * 5);
+  if (typeof p.day === 'number') p.day = day;
+  if (Array.isArray(p.days) && p.days.length === 1) p.days = [day];
+  return p;
+}
 
 export function ChallengeLabPage({ profile, onApplied }: { profile: string; onApplied: () => void }) {
   const [rules, setRules] = useState<ChallengeRule[]>(() => api.getCachedChallengeRules()?.rules ?? []);
@@ -38,6 +80,10 @@ export function ChallengeLabPage({ profile, onApplied }: { profile: string; onAp
   const [applied, setApplied] = useState<ChallengeApplyResponse | null>(null);
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
+  const [ctx, setCtx] = useState<Ctx | null>(null);
+  const [targetId, setTargetId] = useState('');
+  const option = RULE_OPTIONS[category].find((o) => o.type === ruleType);
+  const choices = option?.target ? targetChoices(ctx, option.target) : [];
 
   const refresh = async (force = false) => {
     try {
@@ -51,6 +97,7 @@ export function ChallengeLabPage({ profile, onApplied }: { profile: string; onAp
 
   useEffect(() => {
     void refresh();
+    api.scheduleLatest(profile).then((d) => setCtx(d.context), () => setCtx(null));
   }, [profile]);
 
   const onCategoryChange = (cat: ChallengeCategory) => {
@@ -59,19 +106,44 @@ export function ChallengeLabPage({ profile, onApplied }: { profile: string; onAp
     setRuleType(first.type);
     setParamsText(first.defaultParams);
     setDescription(first.label);
+    setTargetId('');
+  };
+
+  const saveRule = (cat: ChallengeCategory, opt: RuleOption, params: Record<string, unknown>, desc: string, target: string) => {
+    const name = opt.target && target ? targetChoices(ctx, opt.target).find(([id]) => id === target)?.[1] : undefined;
+    return api.addChallengeRule({
+      category: cat,
+      ruleType: opt.type,
+      target: opt.target && target ? { [TARGET_KEY[opt.target]]: [target] } : { all: true },
+      params,
+      mode: opt.soft ? 'soft' : 'hard',
+      description: name ? `${desc} — ${name}` : desc,
+    });
+  };
+
+  /** Like the competition draw: one random rule per category, each with a random target. */
+  const drawFour = async () => {
+    setErr('');
+    setBusy('draw');
+    try {
+      for (const cat of CATEGORIES) {
+        const opt = pick(RULE_OPTIONS[cat])!;
+        const target = opt.target ? (pick(targetChoices(ctx, opt.target))?.[0] ?? '') : '';
+        await saveRule(cat, opt, drawParams(opt.defaultParams), opt.label, target);
+      }
+      await refresh(true);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy('');
+    }
   };
 
   const addRule = async () => {
     setErr('');
     try {
-      await api.addChallengeRule({
-        category,
-        ruleType,
-        target: { all: true },
-        params: JSON.parse(paramsText) as Record<string, unknown>,
-        mode: 'hard',
-        description,
-      });
+      if (!option) return;
+      await saveRule(category, option, JSON.parse(paramsText) as Record<string, unknown>, description, targetId);
       await refresh(true);
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -124,6 +196,7 @@ export function ChallengeLabPage({ profile, onApplied }: { profile: string; onAp
                 onChange={(e) => {
                   const opt = RULE_OPTIONS[category].find((o) => o.type === e.target.value);
                   setRuleType(e.target.value);
+                  setTargetId('');
                   if (opt) {
                     setParamsText(opt.defaultParams);
                     setDescription(opt.label);
@@ -135,6 +208,19 @@ export function ChallengeLabPage({ profile, onApplied }: { profile: string; onAp
               </select>
             </label>
           </div>
+          {option?.target && (
+            <label className="block text-sm">
+              <span className="font-medium text-slate-700">ใช้กับ{TARGET_LABEL[option.target]}</span>
+              <select value={targetId} onChange={(e) => setTargetId(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2">
+                <option value="">ทุก{TARGET_LABEL[option.target]}</option>
+                {choices.map(([id, label]) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className="block text-sm">
             <span className="font-medium text-slate-700">คำอธิบายตามฉลาก</span>
             <input value={description} onChange={(e) => setDescription(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
@@ -143,9 +229,19 @@ export function ChallengeLabPage({ profile, onApplied }: { profile: string; onAp
             <span className="font-medium text-slate-700">พารามิเตอร์ JSON</span>
             <input value={paramsText} onChange={(e) => setParamsText(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 font-mono text-xs px-3 py-2" />
           </label>
-          <button onClick={() => void addRule()} className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800">
-            <Plus className="h-4 w-4" /> เพิ่มเงื่อนไข &amp; ตรวจผลกระทบ
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button onClick={() => void addRule()} className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800">
+              <Plus className="h-4 w-4" /> เพิ่มเงื่อนไข &amp; ตรวจผลกระทบ
+            </button>
+            <button
+              type="button"
+              disabled={Boolean(busy) || !ctx}
+              onClick={() => void drawFour()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+            >
+              <Dices className="h-4 w-4" /> {busy === 'draw' ? 'กำลังสุ่ม...' : 'สุ่มฉลาก 4 ข้อ (หมวดละ 1)'}
+            </button>
+          </div>
         </div>
 
         <div className="space-y-3">
@@ -165,7 +261,10 @@ export function ChallengeLabPage({ profile, onApplied }: { profile: string; onAp
             {rules.map((r) => (
               <div key={r.id} className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-xs">
                 <div>
-                  <span className="font-mono font-bold text-indigo-700">[{r.category}] {r.ruleType}</span>
+                  <span className="font-mono font-bold text-indigo-700">
+                    [{r.category}] {r.ruleType}
+                    {r.mode === 'soft' && <span className="ml-1 font-sans font-normal text-slate-500">(Soft)</span>}
+                  </span>
                   <div className="text-slate-600">{r.description}</div>
                 </div>
                 <button

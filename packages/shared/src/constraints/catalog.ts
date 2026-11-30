@@ -148,8 +148,10 @@ function allHard(): ProfilePreset {
 
 /** Codes absent from a preset are `off`. */
 const PROFILE_PRESETS: Record<BuiltInProfileName, ProfilePreset> = {
-  // Competition Core Requirements (20 items): 9 Hard + 10 Soft (+ slot bounds inside H07/H21).
+  // Competition Core Requirements (20 items): 10 Hard + 10 Soft (+ slot bounds inside H07/H21).
+  // H06 is part of Core 7 "within the allowed periods": a group's lunch period is not a class period.
   competition: {
+    H06: hard(),
     H01: hard(),
     H02: hard(),
     H03: hard(),

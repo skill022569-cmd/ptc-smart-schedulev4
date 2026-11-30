@@ -75,7 +75,8 @@ describe('planCellActions (single-cell move & swap)', () => {
     const size = (it: ScheduleItem) =>
       ctx.offeringGroups.filter((g) => g.offeringId === it.offeringId).reduce((n, g) => n + (ctx.studentGroups.find((s) => s.id === g.groupId)?.studentCount ?? 0), 0);
     let roomBlocked = 0;
-    for (const item of placed.slice(0, 8)) {
+    for (const item of placed) {
+      if (roomBlocked >= 6) break;
       for (const m of planCellActions(ctx, item.id).moves) {
         if (m.reason?.includes('ติดสอน')) expect(m.altRooms).toBeUndefined();
         if (!m.reason?.startsWith('ห้อง')) continue;
