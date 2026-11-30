@@ -4,3 +4,4 @@ export * from './explain/messages.th';
 export * from './constraints';
 export * from './reschedule';
 export * from './weekly';
+export * from './learning';

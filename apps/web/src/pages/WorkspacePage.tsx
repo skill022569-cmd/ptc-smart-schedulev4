@@ -10,7 +10,8 @@ import {
   type DragEndEvent,
 } from '@dnd-kit/core';
 import { ArrowRightLeft, Inbox, Lock, MoveRight, Redo2, RefreshCw, Undo2, Unlock, X } from 'lucide-react';
-import { DAY_NAMES_TH, planCellActions, type AccountRole, type ScheduleItem } from '@ptc/shared';
+import { DAY_NAMES_TH, learningKindOf, planCellActions, type AccountRole, type LearningKind, type ScheduleItem } from '@ptc/shared';
+import { KIND_CARD, KindBadge, KindLegend } from '../components/LearningKind';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { api, type ItemChange } from '../lib/api';
 import type { ScheduleWorkspacePayload } from '../types/ui';
@@ -23,17 +24,6 @@ interface HistoryEntry {
   at: Date;
 }
 
-const SUBJECT_COLORS = [
-  'bg-sky-50 border-sky-200',
-  'bg-violet-50 border-violet-200',
-  'bg-emerald-50 border-emerald-200',
-  'bg-amber-50 border-amber-200',
-  'bg-rose-50 border-rose-200',
-  'bg-teal-50 border-teal-200',
-  'bg-orange-50 border-orange-200',
-  'bg-lime-50 border-lime-200',
-];
-const colorOf = (id: string) => SUBJECT_COLORS[[...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % SUBJECT_COLORS.length]!;
 const DAY_SHORT: Record<number, string> = { 1: 'จ.', 2: 'อ.', 3: 'พ.', 4: 'พฤ.', 5: 'ศ.', 6: 'ส.', 7: 'อา.' };
 const posOf = (i: ScheduleItem): ItemChange => ({
   itemId: i.id,
@@ -47,7 +37,7 @@ function Card({
   item,
   title,
   lines,
-  color,
+  kind,
   state,
   hint,
   editable,
@@ -57,7 +47,7 @@ function Card({
   item: ScheduleItem;
   title: string;
   lines: string[];
-  color: string;
+  kind: LearningKind;
   state: 'selected' | 'swap' | 'blocked' | 'normal';
   hint?: string;
   editable: boolean;
@@ -94,11 +84,12 @@ function Card({
           onClick();
         }
       }}
-      className={`relative flex min-h-16 flex-1 flex-col items-center justify-center rounded-md border px-2 py-1.5 text-center text-[11px] leading-snug shadow-xs transition ${color} ${ring} ${
+      className={`relative flex min-h-16 flex-1 flex-col items-center justify-center rounded-md border px-2 py-1.5 text-center text-[11px] leading-snug shadow-xs transition ${KIND_CARD[kind]} ${ring} ${
         editable && !item.isLocked ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
       } ${isDragging ? 'opacity-40' : ''}`}
     >
       {item.isLocked && <Lock className="absolute right-1 top-1 h-3 w-3 text-gold-600" aria-label="ล็อกไว้" />}
+      <KindBadge kind={kind} />
       <div className="font-semibold text-slate-800">{title}</div>
       {lines.map((l) => (
         <div key={l} className="text-slate-500">
@@ -239,6 +230,7 @@ export function WorkspacePage({ profile, role }: { profile: string; role: Accoun
         ? (maps.tByItem.get(i.id) ?? []).includes(target)
         : i.roomId === target;
   const subjectOf = (i: ScheduleItem) => maps.subj.get(maps.off.get(i.offeringId)?.subjectId ?? '');
+  const kindOf = (i: ScheduleItem) => learningKindOf(subjectOf(i), maps.off.get(i.offeringId), i.segmentIndex);
   const teachersOf = (i: ScheduleItem) => (maps.tByItem.get(i.id) ?? []).map((t) => maps.staff.get(t)?.fullName ?? '').join(', ');
   const groupsOf = (i: ScheduleItem) => (maps.gByOff.get(i.offeringId) ?? []).map((g) => maps.group.get(g)?.groupCode ?? '').join(', ');
   const roomOf = (i: ScheduleItem) => (i.roomId ? `ห้อง ${maps.room.get(i.roomId)?.roomCode ?? ''}` : 'ไม่ระบุห้อง');
@@ -507,7 +499,8 @@ export function WorkspacePage({ profile, role }: { profile: string; role: Accoun
         }}
       >
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1fr_20rem]">
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+<div className="overflow-x-auto">
             <table className="w-full border-collapse text-xs">
               <thead>
                 <tr className="bg-indigo-900 text-white">
@@ -550,7 +543,7 @@ export function WorkspacePage({ profile, role }: { profile: string; role: Accoun
                                 item={i}
                                 title={`${subj?.subjectCode ?? ''} ${subj?.subjectName ?? ''}`}
                                 lines={linesOf(i)}
-                                color={colorOf(subj?.id ?? i.offeringId)}
+                                kind={kindOf(i)}
                                 state={state}
                                 hint={hint}
                                 editable={canEdit}
@@ -565,6 +558,8 @@ export function WorkspacePage({ profile, role }: { profile: string; role: Accoun
                 ))}
               </tbody>
             </table>
+            </div>
+            <KindLegend />
           </div>
 
           <aside className="space-y-4">
@@ -687,7 +682,7 @@ export function WorkspacePage({ profile, role }: { profile: string; role: Accoun
                         item={i}
                         title={`${subj?.subjectCode ?? ''} ${subj?.subjectName ?? ''}`}
                         lines={[`${i.duration} คาบ · ${groupsOf(i)}`, teachersOf(i)]}
-                        color={colorOf(subj?.id ?? i.offeringId)}
+                        kind={kindOf(i)}
                         state={i.id === selectedId ? 'selected' : 'normal'}
                         editable={canEdit}
                         onClick={() => onCardClick(i)}
@@ -726,7 +721,7 @@ export function WorkspacePage({ profile, role }: { profile: string; role: Accoun
               const i = ctx.items.find((x) => x.id === dragging);
               const subj = i && subjectOf(i);
               return i ? (
-                <div className={`w-36 rounded-md border-2 border-indigo-600 p-1.5 text-[11px] font-semibold text-slate-800 shadow-xl ${colorOf(subj?.id ?? i.offeringId)}`}>
+                <div className={`w-36 rounded-md border-2 border-indigo-600 p-1.5 text-[11px] font-semibold text-slate-800 shadow-xl ${KIND_CARD[kindOf(i)]}`}>
                   {subj?.subjectCode} {subj?.subjectName}
                   <div className="font-normal text-slate-500">{i.duration} คาบ · {groupsOf(i)}</div>
                 </div>

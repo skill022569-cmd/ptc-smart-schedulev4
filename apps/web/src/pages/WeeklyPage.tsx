@@ -15,7 +15,9 @@ import {
   type Occurrence,
   type RoomChoice,
   type ScheduleException,
+  learningKindOf,
 } from '@ptc/shared';
+import { KIND_CARD, KindBadge, KindLegend } from '../components/LearningKind';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { api, getDemoStaff, setDemoStaff, type ChangeRequest, type RequestChange, type WeeklyData } from '../lib/api';
 import type { ScheduleWorkspacePayload } from '../types/ui';
@@ -23,8 +25,6 @@ import type { ScheduleWorkspacePayload } from '../types/ui';
 type View = 'group' | 'teacher' | 'room';
 const DAY_SHORT: Record<number, string> = { 1: 'จ.', 2: 'อ.', 3: 'พ.', 4: 'พฤ.', 5: 'ศ.', 6: 'ส.', 7: 'อา.' };
 const thDate = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-const COLORS = ['bg-sky-50 border-sky-200', 'bg-violet-50 border-violet-200', 'bg-emerald-50 border-emerald-200', 'bg-amber-50 border-amber-200', 'bg-rose-50 border-rose-200', 'bg-teal-50 border-teal-200', 'bg-orange-50 border-orange-200', 'bg-lime-50 border-lime-200'];
-const colorOf = (id: string) => COLORS[[...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % COLORS.length]!;
 const BADGE: Record<string, { text: string; cls: string } | undefined> = {
   moved: { text: 'ย้ายเฉพาะสัปดาห์นี้', cls: 'bg-sky-100 text-sky-800' },
   makeup: { text: 'สอนชดเชย', cls: 'bg-gold-100 text-gold-600' },
@@ -125,6 +125,7 @@ export function WeeklyPage({
   const inView = (o: Occurrence) =>
     view === 'group' ? groupsOf(o).includes(target) : view === 'teacher' ? o.teacherIds.includes(target) : o.roomId === target;
   const subjectOf = (o: Occurrence) => maps.subj.get(maps.off.get(o.item.offeringId)?.subjectId ?? '');
+  const kindOf = (o: Occurrence) => learningKindOf(subjectOf(o), maps.off.get(o.item.offeringId), o.item.segmentIndex);
   const teachers = (o: Occurrence) => o.teacherIds.map((t) => maps.staff.get(t)?.fullName ?? '').join(', ');
   const groupsText = (o: Occurrence) => groupsOf(o).map((g) => maps.group.get(g)?.groupCode ?? '').join(', ');
   const roomLabel = (roomId: string | null) => {
@@ -411,7 +412,8 @@ export function WeeklyPage({
       )}
 
       <div className={`grid grid-cols-1 gap-4 ${isStudent ? '' : 'xl:grid-cols-[1fr_21rem]'}`}>
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+<div className="overflow-x-auto">
           <table className="w-full border-collapse text-xs">
             <thead>
               <tr className="bg-indigo-900 text-white">
@@ -469,6 +471,7 @@ export function WeeklyPage({
                                     : '';
                               const unit = unitOf(o);
                               const badge = BADGE[o.kind];
+                              const kind = kindOf(o);
                               return (
                                 <button
                                   key={o.id}
@@ -478,8 +481,9 @@ export function WeeklyPage({
                                     e.stopPropagation();
                                     clickCard(o);
                                   }}
-                                  className={`flex min-h-14 flex-1 flex-col items-center justify-center rounded-md border px-2 py-1 text-center text-[11px] leading-snug ${colorOf(s?.id ?? o.item.offeringId)} ${ring}`}
+                                  className={`flex min-h-14 flex-1 flex-col items-center justify-center rounded-md border px-2 py-1 text-center text-[11px] leading-snug ${KIND_CARD[kind]} ${ring}`}
                                 >
+                                  <KindBadge kind={kind} />
                                   {badge && <span className={`mb-0.5 rounded px-1.5 text-[10px] font-semibold ${badge.cls}`}>{badge.text}</span>}
                                   {o.roomId !== o.item.roomId && <span className="mb-0.5 rounded bg-amber-100 px-1.5 text-[10px] font-semibold text-amber-800">เปลี่ยนห้อง</span>}
                                   {pendingKeys.has(o.id) && <span className="mb-0.5 rounded bg-indigo-100 px-1.5 text-[10px] font-semibold text-indigo-800">⏳ รออนุมัติ</span>}
@@ -506,6 +510,8 @@ export function WeeklyPage({
               })}
             </tbody>
           </table>
+          </div>
+          <KindLegend />
         </div>
 
         <aside className={`space-y-4 ${isStudent ? 'hidden' : ''}`}>
