@@ -210,7 +210,7 @@ export function TimetableViewsPage({ profile }: { profile: string }) {
             {rows.length === 0 && (
               <tr>
                 <td colSpan={5} className="px-4 py-8 text-center text-slate-400">
-                  ยังไม่มีข้อมูลตารางสอน — ไปที่หน้า Run Center หรือ Scenarios เพื่อสั่งจัดตารางก่อน
+                  ยังไม่มีข้อมูลตารางสอน — ไปที่เมนู “จัดตารางอัตโนมัติ” เพื่อสั่งจัดตารางก่อน
                 </td>
               </tr>
             )}
