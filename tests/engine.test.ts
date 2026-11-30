@@ -108,6 +108,16 @@ describe('Phase 3 & 4 — Solver, Agentic Pipeline, Lucky Challenge & Repair', (
     expect(res.durationMs).toBeLessThan(30_000);
   }, 60_000);
 
+  it('Solves Q21 with the web page default seed (2026) to Hard = 0 — this seed used to stall the CSP and leave Hard = 4', () => {
+    const q21 = loadScenario('Q21');
+    const ctx = createEvaluationContext({ ...q21.tables, constraint_configs: [] }, { profileName: 'competition' });
+    const res = runAgenticPipeline({ ctx, algorithm: 'csp_ga', seed: 2026, maxIterations: 12, timeLimitSec: 45 });
+
+    expect(res.report.hardCount).toBe(0);
+    expect(res.qualitySummary.scheduleCompleteness.unplacedCount).toBe(0);
+    expect(res.durationMs).toBeLessThan(25_000);
+  }, 60_000);
+
   it('Evaluates Lucky Challenge across all 4 categories and repairs back to Hard Violation = 0 with Before/After diff', () => {
     const q01 = loadScenario('Q01');
     const baseCtx = createEvaluationContext({ ...q01.tables, constraint_configs: [] }, { profileName: 'competition' });

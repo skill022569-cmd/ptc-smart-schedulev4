@@ -94,7 +94,7 @@ function placeWithEjection(
 
   for (let i = 0; i < tryLimit; i++) {
     const cand = candidates[i]!;
-    const snapshot = [...board.placements.values()];
+    const snapshot = new Map(board.placements);
     for (const b of cand.blockers) board.unplace(b.itemId);
     board.place({
       task,
@@ -127,10 +127,11 @@ function placeWithEjection(
 
     if (allReplaced) return true;
 
-    // Exact rollback via snapshot (prevents any stale overwrite from recursive child ejections)
+    // Exact rollback to the snapshot, touching only placements that changed (placement objects are never mutated,
+    // so an identical reference means an identical slot).
     visitedTasks.delete(task.taskId);
-    for (const existing of [...board.placements.values()]) board.unplace(existing.itemId);
-    for (const prev of snapshot) board.place(prev);
+    for (const [id, cur] of [...board.placements]) if (snapshot.get(id) !== cur) board.unplace(id);
+    for (const [id, prev] of snapshot) if (board.placements.get(id) !== prev) board.place(prev);
   }
 
   return false;

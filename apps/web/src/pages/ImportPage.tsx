@@ -4,6 +4,16 @@ import { api } from '../lib/api';
 import type { Dataset7ValidationResult } from '../types/ui';
 
 const FILE_KEYS = ['timeslot', 'student_group', 'register', 'subject', 'teacher', 'teach', 'room'] as const;
+/** What each of the 7 files holds, in Thai (the file name stays for people preparing the CSV). */
+const FILE_TH: Record<string, { name: string; detail: string }> = {
+  timeslot: { name: 'คาบเรียนและเวลา', detail: 'คาบที่ 1–12 เวลาเริ่ม–เลิก วันที่เปิดสอน' },
+  student_group: { name: 'กลุ่มเรียน', detail: 'ห้องเรียน/ชั้นปี จำนวนนักเรียน คาบพักกลางวัน' },
+  register: { name: 'การลงทะเบียนเรียน', detail: 'กลุ่มเรียนไหนเรียนวิชาอะไร' },
+  subject: { name: 'รายวิชา', detail: 'ชั่วโมงทฤษฎี/ปฏิบัติ หน่วยกิต ห้องที่ต้องใช้' },
+  teacher: { name: 'ครูผู้สอน', detail: 'รายชื่อครู แผนก ภาระสอนสูงสุด' },
+  teach: { name: 'ครูที่สอนแต่ละวิชา', detail: 'ครูคนไหนได้รับมอบหมายสอนวิชาไหน' },
+  room: { name: 'ห้องเรียน', detail: 'รหัสห้อง ประเภทห้อง ความจุ' },
+};
 
 export function ImportPage({ onCommitted }: { onCommitted: () => void }) {
   const [files, setFiles] = useState<Record<string, string>>({});
@@ -68,12 +78,12 @@ export function ImportPage({ onCommitted }: { onCommitted: () => void }) {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">นำเข้าข้อมูล 7 ไฟล์ CSV และตรวจสอบ</h1>
-          <p className="text-sm text-slate-500">ตรวจความสมบูรณ์และความสัมพันธ์ข้ามไฟล์ก่อนจัดตาราง (ข้อกำหนด 1.1 &amp; โจทย์ 19)</p>
+          <h1 className="text-2xl font-bold text-slate-900">นำเข้าข้อมูลครู ห้อง วิชา และกลุ่มเรียน</h1>
+          <p className="text-sm text-slate-500">ข้อมูล 7 ชุดที่ใช้จัดตาราง (ไฟล์ .csv) · ระบบตรวจว่าข้อมูลครบและเชื่อมกันถูกต้องก่อนบันทึก</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button onClick={() => void loadSample()} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50">
-            <FileSpreadsheet className="h-4 w-4 text-emerald-600" /> โหลดตัวอย่าง 7 CSV
+            <FileSpreadsheet className="h-4 w-4 text-emerald-600" /> โหลดข้อมูลตัวอย่าง
           </button>
           <button onClick={() => setShowMapping((v) => !v)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50">
             {showMapping ? 'ซ่อน Column Mapping' : 'ตั้งค่า Column Mapping'}
@@ -90,11 +100,16 @@ export function ImportPage({ onCommitted }: { onCommitted: () => void }) {
           const loaded = Boolean(files[fileName] || files[key]);
           return (
             <label key={key} className={`flex cursor-pointer flex-col justify-between rounded-xl border p-4 transition ${loaded ? 'border-emerald-300 bg-emerald-50/40' : 'border-dashed border-slate-300 bg-white hover:border-indigo-400'}`}>
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-sm font-semibold text-slate-800">{fileName}</span>
-                {loaded ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : <Upload className="h-4 w-4 text-slate-400" />}
+              <div className="flex items-start justify-between gap-2">
+                <span>
+                  <span className="block text-sm font-semibold text-slate-800">{FILE_TH[key]!.name}</span>
+                  <span className="block text-xs text-slate-500">{FILE_TH[key]!.detail}</span>
+                </span>
+                {loaded ? <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" /> : <Upload className="h-4 w-4 shrink-0 text-slate-400" />}
               </div>
-              <span className="mt-2 text-xs text-slate-500">{loaded ? 'พร้อมตรวจสอบ' : 'คลิกเพื่อเลือกไฟล์ .csv'}</span>
+              <span className="mt-2 text-xs text-slate-500">
+                <span className="font-mono">{fileName}</span> · {loaded ? 'พร้อมตรวจสอบ' : 'คลิกเพื่อเลือกไฟล์'}
+              </span>
               <input type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => void handleFileUpload(key, e.target.files?.[0])} />
             </label>
           );
@@ -131,14 +146,14 @@ export function ImportPage({ onCommitted }: { onCommitted: () => void }) {
               ผลการตรวจ Data Check: {validation.valid ? 'ผ่านพร้อมนำเข้า' : `พบข้อผิดพลาด ${validation.stats.errorCount} รายการ`}
             </h2>
             <div className="text-sm text-slate-600">
-              ไฟล์: {validation.stats.totalFiles}/7 · คาบที่ต้องจัดรวม: {validation.stats.totalWeeklyPeriods} · Error: {validation.stats.errorCount} · Warning: {validation.stats.warningCount}
+              ข้อมูล: {validation.stats.totalFiles}/7 ชุด · คาบที่ต้องจัดรวม: {validation.stats.totalWeeklyPeriods} · Error: {validation.stats.errorCount} · Warning: {validation.stats.warningCount}
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
             {FILE_KEYS.map((k) => (
               <div key={k} className="rounded-lg bg-slate-50 p-2.5 text-center">
-                <div className="font-mono text-xs text-slate-500">{k}</div>
+                <div className="text-xs text-slate-500">{FILE_TH[k]!.name}</div>
                 <div className="text-lg font-bold text-slate-800">{validation.stats.counts[k]}</div>
               </div>
             ))}
@@ -154,7 +169,7 @@ export function ImportPage({ onCommitted }: { onCommitted: () => void }) {
                 <div key={idx} className={`rounded-lg border p-3 text-sm ${iss.severity === 'error' ? 'border-red-200 bg-red-50/70' : 'border-amber-200 bg-amber-50/70'}`}>
                   <div className="flex items-center gap-2 font-semibold">
                     <AlertCircle className={`h-4 w-4 ${iss.severity === 'error' ? 'text-red-600' : 'text-amber-600'}`} />
-                    <span>[{iss.code}] {iss.file}.csv {iss.row ? `(แถว ${iss.row})` : ''}</span>
+                    <span>[{iss.code}] {FILE_TH[iss.file]?.name ?? iss.file} ({iss.file}.csv) {iss.row ? `แถว ${iss.row}` : ''}</span>
                   </div>
                   <div className="mt-1 text-slate-800">{iss.message}</div>
                   {iss.suggestions.length > 0 && (

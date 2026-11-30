@@ -144,7 +144,8 @@ export function solveCspGa(ctx: ScheduleEvaluationContext, options: SolverOption
     if (i > 0 && Date.now() > deadline - 2000) break;
     const out = solveCsp(ctx, {
       seed: seed + i * 1013,
-      maxIterations: 2,
+      // CSP run time is heavy-tailed per seed: several cheap restarts beat one long search.
+      maxIterations: 6,
       timeLimitMs: Math.max(2000, Math.floor(timeLimitMs * 0.45)),
       versionId,
       lockedItemIds: lockedIds,

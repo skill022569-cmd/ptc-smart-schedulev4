@@ -1,17 +1,15 @@
 import { useEffect, useState } from 'react';
-import { Activity, AlertTriangle, CheckCircle2, Layers, Play, RefreshCw, Sparkles, Users } from 'lucide-react';
+import { Activity, AlertTriangle, CheckCircle2, Layers, Play, RefreshCw, Users } from 'lucide-react';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { api } from '../lib/api';
 import type { DashboardData } from '../types/ui';
 
 interface Props {
   profile: string;
-  onNavigate: (tab: string) => void;
-  /** The judges' shortcuts open admin-only pages. */
-  showShortcuts: boolean;
+
 }
 
-export function DashboardPage({ profile, onNavigate, showShortcuts }: Props) {
+export function DashboardPage({ profile }: Props) {
   const [data, setData] = useState<DashboardData | null>(() => api.getCachedDashboard(profile));
   const [loading, setLoading] = useState(() => !api.getCachedDashboard(profile));
   const [busy, setBusy] = useState('');
@@ -133,7 +131,7 @@ export function DashboardPage({ profile, onNavigate, showShortcuts }: Props) {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4">
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
           <h2 className="font-semibold text-slate-900">ขนาดชุดข้อมูลในฐานข้อมูล TiDB ปัจจุบัน</h2>
           <div className="mt-4 grid grid-cols-3 gap-3 text-center">
@@ -153,27 +151,6 @@ export function DashboardPage({ profile, onNavigate, showShortcuts }: Props) {
           </div>
         </div>
 
-        {showShortcuts && <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-          <h2 className="font-semibold text-slate-900">ทางลัดการทำงานสำหรับกรรมการ</h2>
-          <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <button onClick={() => onNavigate('import')} className="rounded-lg border border-slate-200 p-3 text-left hover:border-indigo-300 hover:bg-indigo-50/40">
-              <div className="font-semibold text-slate-800">1. นำเข้า 7 CSV &amp; Data Check</div>
-              <div className="text-xs text-slate-500">ตรวจความสัมพันธ์ข้ามไฟล์ + แก้ Column Mapping</div>
-            </button>
-            <button onClick={() => onNavigate('quality')} className="rounded-lg border border-slate-200 p-3 text-left hover:border-indigo-300 hover:bg-indigo-50/40">
-              <div className="font-semibold text-slate-800">2. สรุปผลตรวจ 4 ด้าน</div>
-              <div className="text-xs text-slate-500">พิสูจน์ Hard 10 ข้อ = 0 และชั่วโมงครบ 100%</div>
-            </button>
-            <button onClick={() => onNavigate('challenge')} className="rounded-lg border border-slate-200 p-3 text-left hover:border-indigo-300 hover:bg-indigo-50/40">
-              <div className="flex items-center gap-1 font-semibold text-slate-800"><Sparkles className="h-4 w-4 text-amber-500" /> 3. Lucky Challenge Lab</div>
-              <div className="text-xs text-slate-500">เพิ่มเงื่อนไข 4 หมวด + Repair &amp; Before/After</div>
-            </button>
-            <button onClick={() => onNavigate('views')} className="rounded-lg border border-slate-200 p-3 text-left hover:border-indigo-300 hover:bg-indigo-50/40">
-              <div className="font-semibold text-slate-800">4. ดูตาราง &amp; Export PDF/Excel</div>
-              <div className="text-xs text-slate-500">มุมมองกลุ่ม/ครู/ห้อง/รวม + PDF ฟอนต์ Sarabun</div>
-            </button>
-          </div>
-        </div>}
       </div>
     </div>
   );

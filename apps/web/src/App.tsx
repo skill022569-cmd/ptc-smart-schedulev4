@@ -2,21 +2,17 @@ import { Suspense, lazy, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   Activity,
-  BarChart3,
   Calendar,
   CalendarDays,
   ClipboardCheck,
   Database,
   FileSpreadsheet,
-  FolderKanban,
   LayoutDashboard,
   LogIn,
   LogOut,
   Menu,
   MessageSquareWarning,
   PlayCircle,
-  ShieldCheck,
-  Sparkles,
   Users,
   X,
 } from 'lucide-react';
@@ -28,13 +24,9 @@ import { DashboardPage } from './pages/DashboardPage';
 import type { AuthSession } from './types/ui';
 
 const ImportPage = lazy(() => import('./pages/ImportPage').then((m) => ({ default: m.ImportPage })));
-const ScenariosPage = lazy(() => import('./pages/ScenariosPage').then((m) => ({ default: m.ScenariosPage })));
 const RunCenterPage = lazy(() => import('./pages/RunCenterPage').then((m) => ({ default: m.RunCenterPage })));
-const QualitySummaryPage = lazy(() => import('./pages/QualitySummaryPage').then((m) => ({ default: m.QualitySummaryPage })));
 const WorkspacePage = lazy(() => import('./pages/WorkspacePage').then((m) => ({ default: m.WorkspacePage })));
 const TimetableViewsPage = lazy(() => import('./pages/TimetableViewsPage').then((m) => ({ default: m.TimetableViewsPage })));
-const ChallengeLabPage = lazy(() => import('./pages/ChallengeLabPage').then((m) => ({ default: m.ChallengeLabPage })));
-const BenchmarkPage = lazy(() => import('./pages/BenchmarkPage').then((m) => ({ default: m.BenchmarkPage })));
 const ApprovalsPage = lazy(() => import('./pages/ApprovalsPage').then((m) => ({ default: m.ApprovalsPage })));
 const IssueReportPage = lazy(() => import('./pages/IssueReportPage').then((m) => ({ default: m.IssueReportPage })));
 
@@ -47,13 +39,12 @@ interface NavItem {
   icon: ReactNode;
 }
 
-/** Menus each role sees; admin sees everything, scheduler everything except ADMIN_ONLY. */
+/** Menus each role sees; admin sees everything except the teachers' report/leave form, scheduler also not the data import. */
 const ROLE_MENUS: Partial<Record<AccountRole, string[]>> = {
   teacher: ['dashboard', 'weekly', 'views', 'staff', 'issues'],
   student: ['weekly'],
   viewer: ['dashboard', 'weekly', 'views', 'staff'],
 };
-const ADMIN_ONLY = ['import', 'scenarios', 'challenge', 'benchmark', 'quality'];
 
 const NAV_SECTIONS: Array<{ title: string; items: NavItem[] }> = [
   {
@@ -61,27 +52,18 @@ const NAV_SECTIONS: Array<{ title: string; items: NavItem[] }> = [
     items: [{ id: 'dashboard', label: 'ภาพรวมระบบ', icon: <LayoutDashboard className="h-4 w-4" /> }],
   },
   {
-    title: '1. นำเข้าข้อมูล (Input)',
+    title: 'ข้อมูล & ประมวลผล AI',
     items: [
-      { id: 'import', label: 'นำเข้าข้อมูล 7 ไฟล์ CSV', icon: <FileSpreadsheet className="h-4 w-4" /> },
-      { id: 'scenarios', label: 'ชุดข้อมูลทดสอบ Q01–Q25', icon: <FolderKanban className="h-4 w-4" /> },
-    ],
-  },
-  {
-    title: '2. ประมวลผล AI (Process)',
-    items: [
+      { id: 'import', label: 'นำเข้าข้อมูลครู ห้อง วิชา', icon: <FileSpreadsheet className="h-4 w-4" /> },
       { id: 'runs', label: 'จัดตารางอัตโนมัติ', icon: <PlayCircle className="h-4 w-4" /> },
-      { id: 'challenge', label: 'เงื่อนไขพิเศษ (Lucky Challenge)', icon: <Sparkles className="h-4 w-4" /> },
-      { id: 'benchmark', label: 'ทดสอบประสิทธิภาพ', icon: <BarChart3 className="h-4 w-4" /> },
     ],
   },
   {
-    title: '3. ผลลัพธ์ (Output)',
+    title: 'ตารางเรียน & คำขอ',
     items: [
       { id: 'weekly', label: 'ตารางเรียน แก้ไข & ชดเชย', icon: <CalendarDays className="h-4 w-4" /> },
       { id: 'views', label: 'ตารางเรียน & ส่งออกรายงาน', icon: <Calendar className="h-4 w-4" /> },
-      { id: 'quality', label: 'สรุปผลตรวจสอบ 4 ด้าน', icon: <ShieldCheck className="h-4 w-4" /> },
-      { id: 'issues', label: 'แจ้งปัญหา & แก้ไข', icon: <MessageSquareWarning className="h-4 w-4" /> },
+      { id: 'issues', label: 'แจ้งปัญหา / ขอลา', icon: <MessageSquareWarning className="h-4 w-4" /> },
       { id: 'approvals', label: 'อนุมัติการลา & ย้ายคาบ', icon: <ClipboardCheck className="h-4 w-4" /> },
     ],
   },
@@ -199,7 +181,7 @@ export function App() {
   const hasJwt = Boolean(getStoredToken());
   const effectiveRole: AccountRole = hasJwt && session?.user && !session.user.isPublicGuest ? session.user.role : role;
   const allowedMenus = ROLE_MENUS[effectiveRole];
-  const canSee = (id: string) => (allowedMenus ? allowedMenus.includes(id) : effectiveRole === 'admin' || !ADMIN_ONLY.includes(id));
+  const canSee = (id: string) => (allowedMenus ? allowedMenus.includes(id) : id !== 'issues' && (id !== 'import' || effectiveRole === 'admin'));
   const page = canSee(activeTab) ? activeTab : (allowedMenus?.[0] ?? 'dashboard');
   const jwtStaffId = hasJwt && session?.user && !session.user.isPublicGuest ? session.user.staffId : null;
 
@@ -210,7 +192,7 @@ export function App() {
     Promise.all([api.weeklyData(), isManager ? api.issues(true) : Promise.resolve({ issues: [] })])
       .then(async ([w, iss]) => {
         if (isManager) {
-          const leaves = iss.issues.filter((i) => i.category === 'teacher_leave' && (i.status === 'proposed' || i.status === 'open'));
+          const leaves = iss.issues.filter((i) => i.status === 'proposed' || i.status === 'open');
           return setPending(w.requests.filter((r) => r.status.startsWith('pending')).length + leaves.length);
         }
         if (effectiveRole !== 'teacher') return setPending(0);
@@ -227,18 +209,10 @@ export function App() {
     switch (page) {
       case 'import':
         return <ImportPage key={scopeKey} onCommitted={onMutated} />;
-      case 'scenarios':
-        return <ScenariosPage key={scopeKey} profile={profile} onLoaded={onMutated} />;
       case 'runs':
         return <RunCenterPage key={scopeKey} profile={profile} onProfileChange={setProfile} onCompleted={onMutated} />;
-      case 'quality':
-        return <QualitySummaryPage key={scopeKey} profile={profile} />;
       case 'views':
         return <TimetableViewsPage key={scopeKey} profile={profile} />;
-      case 'challenge':
-        return <ChallengeLabPage key={scopeKey} profile={profile} onApplied={onMutated} />;
-      case 'benchmark':
-        return <BenchmarkPage key={scopeKey} />;
       case 'issues':
         return <IssueReportPage key={scopeKey} profile={profile} role={effectiveRole} jwtStaffId={jwtStaffId} />;
       case 'approvals':
@@ -278,7 +252,7 @@ export function App() {
         return <StaffPage key={scopeKey} profile={profile} role={effectiveRole} />;
       case 'dashboard':
       default:
-        return <DashboardPage key={scopeKey} profile={profile} onNavigate={navigate} showShortcuts={effectiveRole === 'admin'} />;
+        return <DashboardPage key={scopeKey} profile={profile} />;
     }
   };
 
@@ -299,7 +273,7 @@ export function App() {
         }`}
       >
         {item.icon}
-        <span className="truncate">{item.id === 'issues' && !isManager ? 'แจ้งปัญหา / ขอลา' : item.id === 'weekly' && effectiveRole === 'student' ? 'ตารางเรียน' : item.label}</span>
+        <span className="truncate">{item.id === 'weekly' && effectiveRole === 'student' ? 'ตารางเรียน' : item.label}</span>
         {item.id === (isManager ? 'approvals' : 'weekly') && pending > 0 && (
           <span className="ml-auto rounded-full bg-gold-500 px-1.5 text-[11px] font-bold text-indigo-950" aria-label={`${pending} คำขอรอดำเนินการ`}>
             {pending}
