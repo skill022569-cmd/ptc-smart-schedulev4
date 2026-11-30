@@ -19,12 +19,11 @@ import {
 } from '@ptc/shared';
 import { KIND_CARD, KindBadge, KindLegend } from '../components/LearningKind';
 import { PageSkeleton } from '../components/PageSkeleton';
-import { api, getDemoStaff, setDemoStaff, type ChangeRequest, type RequestChange, type WeeklyData } from '../lib/api';
+import { api, getDemoStaff, setDemoStaff, type RequestChange, type WeeklyData } from '../lib/api';
+import { DAY_SHORT, REQUEST_STATUS, describeRequest, thDate } from '../lib/requests';
 import type { ScheduleWorkspacePayload } from '../types/ui';
 
 type View = 'group' | 'teacher' | 'room';
-const DAY_SHORT: Record<number, string> = { 1: 'จ.', 2: 'อ.', 3: 'พ.', 4: 'พฤ.', 5: 'ศ.', 6: 'ส.', 7: 'อา.' };
-const thDate = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const BADGE: Record<string, { text: string; cls: string } | undefined> = {
   moved: { text: 'ย้ายเฉพาะสัปดาห์นี้', cls: 'bg-sky-100 text-sky-800' },
   makeup: { text: 'สอนชดเชย', cls: 'bg-gold-100 text-gold-600' },
@@ -62,6 +61,9 @@ export function WeeklyPage({
   /** Choosing a room for a move (or a room change in place); permanent = master timetable. */
   const [roomPick, setRoomPick] = useState<{ date: string; day: number; period: number; rooms: RoomChoice[]; permanent: boolean } | null>(null);
   const [newRoom, setNewRoom] = useState<{ code: string; capacity: string; shared: boolean } | null>(null);
+  /** A teacher's request waiting for its reason before it is sent. */
+  const [asking, setAsking] = useState<{ label: string; change: RequestChange } | null>(null);
+  const [reason, setReason] = useState('');
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
 
@@ -185,8 +187,17 @@ export function WeeklyPage({
     await loadWeekly();
     onRequestsChanged();
   };
-  const ask = (label: string, change: RequestChange) =>
-    void run(`ส่งคำขอ${label}ถึงผู้จัดตารางแล้ว — รออนุมัติ`, () => api.createRequest({ ...change, requestedBy: actor }));
+  const ask = (label: string, change: RequestChange) => {
+    setRoomPick(null);
+    setReason('');
+    setAsking({ label: label.trim(), change });
+  };
+  const sendAsk = () => {
+    if (!asking || !reason.trim()) return;
+    const { label, change } = asking;
+    setAsking(null);
+    void run(`ส่งคำขอ${label} ถึงผู้จัดตารางแล้ว — รออนุมัติ`, () => api.createRequest({ ...change, requestedBy: actor, note: reason.trim() }));
+  };
   const moveTo = (o: Occurrence, date: string, period: number, roomId: string | null = null) => {
     const what = `${subjectOf(o)?.subjectCode ?? ''} (${groupsText(o)})`;
     const inRoom = roomId ? ` ที่ ${roomLabel(roomId)}` : '';
@@ -240,24 +251,8 @@ export function WeeklyPage({
     void run(`บันทึกหน่วยการเรียนสัปดาห์ที่ ${w} แล้ว`, () => api.saveLessonPlan(code, weeks.map(({ weekNo, unit: u }) => ({ weekNo, unit: u }))));
   };
 
-  // ---- requests ----
-  const describe = (r: ChangeRequest) => {
-    const occOf = (d?: { itemId: string; date: string }) => {
-      const it = d && ctx.items.find((i) => i.id === d.itemId);
-      const s = it && maps.subj.get(maps.off.get(it.offeringId)?.subjectId ?? '');
-      return s && d ? `${s.subjectCode} ${s.subjectName} (${DAY_SHORT[dayOfWeekOf(d.date)]} ${thDate(d.date)})` : 'คาบเรียน';
-    };
-    if (r.kind === 'swap_week') return `สลับ ${occOf(r.payload.a)} ⇄ ${occOf(r.payload.b)}`;
-    const dated = r.payload.itemId && r.payload.date ? { itemId: r.payload.itemId, date: r.payload.date } : undefined;
-    if (r.kind === 'cancel_week') return `งดสอน ${occOf(dated)}`;
-    if (r.kind === 'move_week')
-      return `ย้าย ${occOf(dated)} → ${slotText(r.payload.to?.date ?? null, r.payload.to?.period ?? null)}${r.payload.roomId ? ` ที่ ${roomLabel(r.payload.roomId)}` : ''}`;
-    const it = ctx.items.find((i) => i.id === r.payload.itemId);
-    const s = it && maps.subj.get(maps.off.get(it.offeringId)?.subjectId ?? '');
-    return `ย้ายถาวร ${s?.subjectCode ?? ''} ${s?.subjectName ?? ''} → ${DAY_NAMES_TH[r.payload.day ?? 1]} คาบ ${r.payload.period}${r.payload.roomId ? ` ที่ ${roomLabel(r.payload.roomId)}` : ''}`;
-  };
-  const nameOf = (code: string | null) => ctx.staff.find((s) => s.employeeCode === code)?.fullName ?? code ?? '';
-  const forMe = isAdmin ? weekly.requests.filter((r) => r.status.startsWith('pending')) : [];
+  // ---- requests (approved on the admin's own approvals page) ----
+  const waitingCount = weekly.requests.filter((r) => r.status.startsWith('pending')).length;
   const pendingKeys = new Set(
     weekly.requests
       .filter((r) => r.status.startsWith('pending'))
@@ -266,14 +261,6 @@ export function WeeklyPage({
       .map((d) => `${d.itemId}@${d.date}`),
   );
   const mine = weekly.requests.filter((r) => me && r.requestedBy === me.employeeCode).slice(0, 8);
-  const STATUS: Record<ChangeRequest['status'], string> = {
-    pending_peer: 'รอผู้จัดตารางอนุมัติ',
-    pending_admin: 'รอผู้จัดตารางอนุมัติ',
-    approved: 'อนุมัติแล้ว ✓',
-    rejected: 'ไม่อนุมัติ',
-  };
-  const decide = (r: ChangeRequest, accept: boolean) =>
-    void run(accept ? 'อนุมัติคำขอแล้ว ตารางถูกปรับตามคำขอ' : 'ปฏิเสธคำขอแล้ว', () => api.decideRequest(r.id, accept, actor));
 
   // ---- grid ----
   const days = [1, 2, 3, 4, 5, 6, 7];
@@ -702,42 +689,19 @@ export function WeeklyPage({
 
           <section className="rounded-xl border border-slate-200 bg-white p-4">
             <h2 className="flex items-center gap-1.5 font-bold text-slate-900">
-              <Send className="h-4 w-4 text-indigo-700" /> {isAdmin ? `คำขอรออนุมัติ (${forMe.length})` : 'คำขอของฉัน'}
+              <Send className="h-4 w-4 text-indigo-700" /> {isAdmin ? `คำขอจากครู (${waitingCount} รออนุมัติ)` : 'คำขอของฉัน'}
             </h2>
-            {!isAdmin ? null : forMe.length === 0 ? (
-              <p className="mt-1 text-xs text-slate-400">ไม่มีคำขอรอดำเนินการ</p>
-            ) : (
-              <ul className="mt-2 space-y-2 text-xs">
-                {forMe.map((r) => (
-                  <li key={r.id} className="rounded-lg border border-gold-500 bg-gold-100/60 p-2">
-                    <div className="font-medium text-slate-800">{describe(r)}</div>
-                    <div className="mt-0.5 text-slate-500">
-                      จาก {nameOf(r.requestedBy)} · {STATUS[r.status]}
-                    </div>
-                    <div className="mt-1.5 flex gap-1.5">
-                      <button type="button" onClick={() => decide(r, true)} className="rounded bg-emerald-600 px-2 py-1 font-semibold text-white hover:bg-emerald-700">
-                        อนุมัติ
-                      </button>
-                      <button type="button" onClick={() => decide(r, false)} className="rounded border border-slate-300 bg-white px-2 py-1 hover:bg-slate-50">
-                        ปฏิเสธ
-                      </button>
-                    </div>
+            {isAdmin && <p className="mt-1 text-xs text-slate-500">อนุมัติหรือปฏิเสธได้ที่เมนู “อนุมัติการลา &amp; ย้ายคาบ”</p>}
+            {!isAdmin && mine.length === 0 && <p className="mt-1 text-xs text-slate-400">ยังไม่ได้ส่งคำขอ</p>}
+            {mine.length > 0 && (
+              <ul className="mt-2 space-y-1 text-[11px] text-slate-600">
+                {mine.map((r) => (
+                  <li key={r.id} className="rounded bg-slate-50 px-2 py-1">
+                    {describeRequest(ctx, r)} — <b>{REQUEST_STATUS[r.status]}</b>
+                    {r.note && <div className="text-slate-500">เหตุผล: {r.note}</div>}
                   </li>
                 ))}
               </ul>
-            )}
-            {!isAdmin && mine.length === 0 && <p className="mt-1 text-xs text-slate-400">ยังไม่ได้ส่งคำขอ</p>}
-            {mine.length > 0 && (
-              <>
-                {isAdmin && <h3 className="mt-3 text-xs font-semibold text-slate-600">คำขอที่ฉันส่ง</h3>}
-                <ul className="mt-1 space-y-1 text-[11px] text-slate-600">
-                  {mine.map((r) => (
-                    <li key={r.id} className="rounded bg-slate-50 px-2 py-1">
-                      {describe(r)} — <b>{STATUS[r.status]}</b>
-                    </li>
-                  ))}
-                </ul>
-              </>
             )}
           </section>
 
@@ -890,6 +854,45 @@ export function WeeklyPage({
                 </button>
               ))}
           </div>
+        </div>
+      )}
+
+      {asking && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true" aria-labelledby="reason-title">
+          <form
+            className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl"
+            onSubmit={(e) => {
+              e.preventDefault();
+              sendAsk();
+            }}
+          >
+            <h2 id="reason-title" className="text-lg font-bold text-slate-900">
+              ระบุเหตุผลของคำขอ
+            </h2>
+            <p className="mt-1 text-sm text-slate-600">{asking.label}</p>
+            <label className="mt-3 block text-sm font-medium text-slate-700">
+              เหตุผล <span className="text-rose-600">*</span>
+              <textarea
+                autoFocus
+                required
+                maxLength={500}
+                rows={3}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="เช่น ติดประชุมคณะกรรมการ, ห้องเดิมแอร์เสีย, ต้องใช้ห้องแล็บ"
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
+              />
+            </label>
+            <p className="mt-1 text-[11px] text-slate-500">ผู้ดูแลระบบจะเห็นเหตุผลนี้ตอนพิจารณาอนุมัติ</p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button type="button" onClick={() => setAsking(null)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                ยกเลิก
+              </button>
+              <button type="submit" disabled={!reason.trim()} className="rounded-lg bg-indigo-700 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-800 disabled:opacity-50">
+                ส่งคำขอ
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

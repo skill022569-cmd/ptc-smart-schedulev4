@@ -7,9 +7,11 @@ import type { DashboardData } from '../types/ui';
 interface Props {
   profile: string;
   onNavigate: (tab: string) => void;
+  /** The judges' shortcuts open admin-only pages. */
+  showShortcuts: boolean;
 }
 
-export function DashboardPage({ profile, onNavigate }: Props) {
+export function DashboardPage({ profile, onNavigate, showShortcuts }: Props) {
   const [data, setData] = useState<DashboardData | null>(() => api.getCachedDashboard(profile));
   const [loading, setLoading] = useState(() => !api.getCachedDashboard(profile));
   const [busy, setBusy] = useState('');
@@ -151,7 +153,7 @@ export function DashboardPage({ profile, onNavigate }: Props) {
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
+        {showShortcuts && <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
           <h2 className="font-semibold text-slate-900">ทางลัดการทำงานสำหรับกรรมการ</h2>
           <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
             <button onClick={() => onNavigate('import')} className="rounded-lg border border-slate-200 p-3 text-left hover:border-indigo-300 hover:bg-indigo-50/40">
@@ -171,7 +173,7 @@ export function DashboardPage({ profile, onNavigate }: Props) {
               <div className="text-xs text-slate-500">มุมมองกลุ่ม/ครู/ห้อง/รวม + PDF ฟอนต์ Sarabun</div>
             </button>
           </div>
-        </div>
+        </div>}
       </div>
     </div>
   );

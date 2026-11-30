@@ -5,6 +5,7 @@ import {
   BarChart3,
   Calendar,
   CalendarDays,
+  ClipboardCheck,
   Database,
   FileSpreadsheet,
   FolderKanban,
@@ -17,7 +18,6 @@ import {
   ShieldCheck,
   Sparkles,
   Users,
-  Wrench,
   X,
 } from 'lucide-react';
 import type { AccountRole } from '@ptc/shared';
@@ -35,6 +35,7 @@ const WorkspacePage = lazy(() => import('./pages/WorkspacePage').then((m) => ({ 
 const TimetableViewsPage = lazy(() => import('./pages/TimetableViewsPage').then((m) => ({ default: m.TimetableViewsPage })));
 const ChallengeLabPage = lazy(() => import('./pages/ChallengeLabPage').then((m) => ({ default: m.ChallengeLabPage })));
 const BenchmarkPage = lazy(() => import('./pages/BenchmarkPage').then((m) => ({ default: m.BenchmarkPage })));
+const ApprovalsPage = lazy(() => import('./pages/ApprovalsPage').then((m) => ({ default: m.ApprovalsPage })));
 const IssueReportPage = lazy(() => import('./pages/IssueReportPage').then((m) => ({ default: m.IssueReportPage })));
 
 const StaffPage = lazy(() => import('./pages/StaffPage').then((m) => ({ default: m.StaffPage })));
@@ -46,12 +47,13 @@ interface NavItem {
   icon: ReactNode;
 }
 
-/** Menus each role sees; admin and scheduler see everything. */
+/** Menus each role sees; admin sees everything, scheduler everything except ADMIN_ONLY. */
 const ROLE_MENUS: Partial<Record<AccountRole, string[]>> = {
-  teacher: ['dashboard', 'weekly', 'workspace', 'views', 'staff', 'issues'],
+  teacher: ['dashboard', 'weekly', 'views', 'staff', 'issues'],
   student: ['weekly'],
   viewer: ['dashboard', 'weekly', 'views', 'staff'],
 };
+const ADMIN_ONLY = ['import', 'scenarios', 'challenge', 'benchmark', 'quality'];
 
 const NAV_SECTIONS: Array<{ title: string; items: NavItem[] }> = [
   {
@@ -76,11 +78,11 @@ const NAV_SECTIONS: Array<{ title: string; items: NavItem[] }> = [
   {
     title: '3. ผลลัพธ์ (Output)',
     items: [
-      { id: 'weekly', label: 'ตารางรายสัปดาห์ & ชดเชย', icon: <CalendarDays className="h-4 w-4" /> },
-      { id: 'workspace', label: 'ตารางหลัก (ย้าย/สลับถาวร)', icon: <Wrench className="h-4 w-4" /> },
+      { id: 'weekly', label: 'ตารางเรียน แก้ไข & ชดเชย', icon: <CalendarDays className="h-4 w-4" /> },
       { id: 'views', label: 'ตารางเรียน & ส่งออกรายงาน', icon: <Calendar className="h-4 w-4" /> },
       { id: 'quality', label: 'สรุปผลตรวจสอบ 4 ด้าน', icon: <ShieldCheck className="h-4 w-4" /> },
       { id: 'issues', label: 'แจ้งปัญหา & แก้ไข', icon: <MessageSquareWarning className="h-4 w-4" /> },
+      { id: 'approvals', label: 'อนุมัติการลา & ย้ายคาบ', icon: <ClipboardCheck className="h-4 w-4" /> },
     ],
   },
   {
@@ -112,6 +114,7 @@ export function App() {
   const [role, setRole] = useState<AccountRole>(() => getDemoRole());
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [statusVersion, setStatusVersion] = useState(0);
+  const [tableMode, setTableMode] = useState<'week' | 'master'>('week');
 
   const [health, setHealth] = useState<{
     ok: boolean;
@@ -196,21 +199,24 @@ export function App() {
   const hasJwt = Boolean(getStoredToken());
   const effectiveRole: AccountRole = hasJwt && session?.user && !session.user.isPublicGuest ? session.user.role : role;
   const allowedMenus = ROLE_MENUS[effectiveRole];
-  const canSee = (id: string) => !allowedMenus || allowedMenus.includes(id);
+  const canSee = (id: string) => (allowedMenus ? allowedMenus.includes(id) : effectiveRole === 'admin' || !ADMIN_ONLY.includes(id));
   const page = canSee(activeTab) ? activeTab : (allowedMenus?.[0] ?? 'dashboard');
   const jwtStaffId = hasJwt && session?.user && !session.user.isPublicGuest ? session.user.staffId : null;
 
-  // Requests waiting for this user (badge on the weekly menu).
+  // Requests waiting: managers see what to approve (approvals menu), teachers their own waiting requests (timetable menu).
+  const isManager = effectiveRole === 'admin' || effectiveRole === 'scheduler';
   const [pending, setPending] = useState(0);
   const refreshPending = () => {
-    const admin = effectiveRole === 'admin' || effectiveRole === 'scheduler';
-    api
-      .weeklyData()
-      .then(async (w) => {
+    Promise.all([api.weeklyData(), isManager ? api.issues(true) : Promise.resolve({ issues: [] })])
+      .then(async ([w, iss]) => {
+        if (isManager) {
+          const leaves = iss.issues.filter((i) => i.category === 'teacher_leave' && (i.status === 'proposed' || i.status === 'open'));
+          return setPending(w.requests.filter((r) => r.status.startsWith('pending')).length + leaves.length);
+        }
+        if (effectiveRole !== 'teacher') return setPending(0);
         let myCode = getDemoStaff();
         if (jwtStaffId) myCode = (await api.scheduleLatest(profile)).context.staff.find((st) => st.id === jwtStaffId)?.employeeCode ?? '';
-        // Managers: requests to approve. Teachers: their own requests still waiting.
-        setPending(w.requests.filter((r) => r.status.startsWith('pending') && (admin || (!!myCode && r.requestedBy === myCode))).length);
+        setPending(w.requests.filter((r) => r.status.startsWith('pending') && !!myCode && r.requestedBy === myCode).length);
       })
       .catch(() => setPending(0));
   };
@@ -227,8 +233,6 @@ export function App() {
         return <RunCenterPage key={scopeKey} profile={profile} onProfileChange={setProfile} onCompleted={onMutated} />;
       case 'quality':
         return <QualitySummaryPage key={scopeKey} profile={profile} />;
-      case 'workspace':
-        return <WorkspacePage key={scopeKey} profile={profile} role={effectiveRole} />;
       case 'views':
         return <TimetableViewsPage key={scopeKey} profile={profile} />;
       case 'challenge':
@@ -236,14 +240,45 @@ export function App() {
       case 'benchmark':
         return <BenchmarkPage key={scopeKey} />;
       case 'issues':
-        return <IssueReportPage key={scopeKey} profile={profile} />;
+        return <IssueReportPage key={scopeKey} profile={profile} role={effectiveRole} jwtStaffId={jwtStaffId} />;
+      case 'approvals':
+        return <ApprovalsPage key={scopeKey} profile={profile} onDecided={refreshPending} />;
       case 'weekly':
-        return <WeeklyPage key={scopeKey} profile={profile} role={effectiveRole} jwtStaffId={jwtStaffId} onRequestsChanged={refreshPending} />;
+        return (
+          <div key={scopeKey} className="space-y-4">
+            {effectiveRole !== 'student' && (
+              <div className="flex w-fit rounded-xl border border-slate-200 bg-white p-1" role="tablist" aria-label="รูปแบบตาราง">
+                {(
+                  [
+                    ['week', 'รายสัปดาห์ · ย้าย สลับ งดสอน ชดเชย'],
+                    ['master', 'ตารางหลัก · ย้าย/สลับถาวร'],
+                  ] as const
+                ).map(([m, label]) => (
+                  <button
+                    key={m}
+                    type="button"
+                    role="tab"
+                    aria-selected={tableMode === m}
+                    onClick={() => setTableMode(m)}
+                    className={`rounded-lg px-3 py-1.5 text-sm font-medium ${tableMode === m ? 'bg-indigo-800 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+            {tableMode === 'master' && effectiveRole !== 'student' ? (
+              <WorkspacePage profile={profile} role={effectiveRole} />
+            ) : (
+              <WeeklyPage profile={profile} role={effectiveRole} jwtStaffId={jwtStaffId} onRequestsChanged={refreshPending} />
+            )}
+          </div>
+        );
       case 'staff':
         return <StaffPage key={scopeKey} profile={profile} role={effectiveRole} />;
       case 'dashboard':
       default:
-        return <DashboardPage key={scopeKey} profile={profile} onNavigate={navigate} />;
+        return <DashboardPage key={scopeKey} profile={profile} onNavigate={navigate} showShortcuts={effectiveRole === 'admin'} />;
     }
   };
 
@@ -264,8 +299,8 @@ export function App() {
         }`}
       >
         {item.icon}
-        <span className="truncate">{item.label}</span>
-        {item.id === 'weekly' && pending > 0 && (
+        <span className="truncate">{item.id === 'issues' && !isManager ? 'แจ้งปัญหา / ขอลา' : item.id === 'weekly' && effectiveRole === 'student' ? 'ตารางเรียน' : item.label}</span>
+        {item.id === (isManager ? 'approvals' : 'weekly') && pending > 0 && (
           <span className="ml-auto rounded-full bg-gold-500 px-1.5 text-[11px] font-bold text-indigo-950" aria-label={`${pending} คำขอรอดำเนินการ`}>
             {pending}
           </span>

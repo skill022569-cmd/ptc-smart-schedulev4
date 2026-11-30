@@ -443,6 +443,7 @@ export const api = {
     affectedRoomId?: string | null;
     description: string;
   }) => mutateRequest<{ issue: IssueReport; proposal: unknown }>('/api/issues', { method: 'POST', body: JSON.stringify(body) }),
+  rejectIssue: (id: string) => mutateRequest<{ ok: true }>(`/api/issues/${encodeURIComponent(id)}/reject`, { method: 'POST' }),
   applyIssue: (id: string, optionIndex = 0) =>
     mutateRequest<{ ok: boolean; appliedCount: number; action: string }>(
       `/api/issues/${encodeURIComponent(id)}/apply`,

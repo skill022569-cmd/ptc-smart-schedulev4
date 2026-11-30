@@ -314,6 +314,7 @@ export function registerWeeklyRoutes(router: Router, strParam: (v: string | stri
       return;
     }
     const { kind, requestedBy, note, ...payload } = parsed.data;
+    if (!isManager(req) && !note?.trim()) return void res.status(400).json({ error: 'กรุณาระบุเหตุผลของคำขอ' });
     try {
       await ensureTables();
       await applyRequest(await loadWeekState(), kind, payload, true);

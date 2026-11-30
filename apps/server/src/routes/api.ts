@@ -763,7 +763,20 @@ export function createApiRouter(): Router {
     res.json({ issue: row, proposal });
   });
 
+  const ISSUE_DECIDERS = ['admin', 'scheduler'];
+  router.post('/issues/:id/reject', async (req: Request, res: Response) => {
+    if (!ISSUE_DECIDERS.includes(req.user?.role ?? '')) return void res.status(403).json({ error: 'เฉพาะผู้ดูแลระบบหรือผู้จัดตารางเท่านั้น' });
+    const id = strParam(req.params.id);
+    const [row] = await db.select({ status: issueReports.status }).from(issueReports).where(eq(issueReports.id, id)).limit(1);
+    if (!row) return void res.status(404).json({ error: 'ไม่พบใบแจ้งเหตุ' });
+    if (row.status === 'applied' || row.status === 'closed') return void res.status(400).json({ error: 'เรื่องนี้ถูกตัดสินแล้ว' });
+    await db.update(issueReports).set({ status: 'closed' }).where(eq(issueReports.id, id));
+    invalidateWorkspaceCache();
+    res.json({ ok: true });
+  });
+
   router.post('/issues/:id/apply', async (req: Request, res: Response) => {
+    if (!ISSUE_DECIDERS.includes(req.user?.role ?? '')) return void res.status(403).json({ error: 'เฉพาะผู้ดูแลระบบหรือผู้จัดตารางเท่านั้น' });
     const id = strParam(req.params.id);
     const optionIndex = Number(req.body?.optionIndex ?? 0);
     const ws = await loadContextFromDb();
@@ -784,6 +797,7 @@ export function createApiRouter(): Router {
       res.status(404).json({ error: 'ไม่พบใบแจ้งเหตุหรือตารางสอนหลัก' });
       return;
     }
+    if (issue.status === 'applied' || issue.status === 'closed') return void res.status(400).json({ error: 'เรื่องนี้ถูกตัดสินแล้ว' });
     const proposal = (issue.agentProposal ?? {}) as {
       options?: Array<{
         action: 'substitute' | 'room_change' | 'makeup' | 'cancel';
