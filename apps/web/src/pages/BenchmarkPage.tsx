@@ -113,7 +113,7 @@ export function BenchmarkPage() {
         </div>
       </div>
 
-      {err && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</div>}
+      {err && <div className="anim-alert rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</div>}
 
       {results.length > 0 && (
         <>

@@ -51,7 +51,7 @@ export function ScenariosPage({ profile, onLoaded }: { profile: string; onLoaded
         </p>
       </div>
 
-      {error && <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</div>}
+      {error && <div className="anim-alert rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</div>}
       {msg && <div className="rounded-lg border border-indigo-200 bg-indigo-50 p-3 text-sm text-indigo-800">{msg}</div>}
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">

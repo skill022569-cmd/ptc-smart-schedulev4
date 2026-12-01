@@ -172,7 +172,7 @@ export function ChallengeLabPage({ profile, onApplied }: { profile: string; onAp
         <p className="text-sm text-slate-500">เพิ่มเงื่อนไขฉลาก 4 หมวดโดยไม่ต้องแก้โค้ด ตรวจผลกระทบทันที แล้วสั่ง Repair หรือจัดใหม่ (หัวข้อ 3)</p>
       </div>
 
-      {err && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</div>}
+      {err && <div className="anim-alert rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</div>}
 
       <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-white p-5 lg:grid-cols-2">
         <div className="space-y-3">

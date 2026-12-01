@@ -56,7 +56,9 @@ import {
   evaluateWorkspaceCached,
   invalidateWorkspaceCache,
   loadContextFromDb,
+  type LoadedWorkspace,
 } from '../services/schedule-loader.service';
+import { applySegmentPlan, planJoin, planSplit, withPlan, type SegmentPlan } from '../services/segments.service';
 import { SCENARIOS_CATALOG_25 } from '../data/scenarios-catalog';
 
 function strParam(v: string | string[] | undefined): string {
@@ -585,6 +587,43 @@ export function createApiRouter(): Router {
     const changes = parsed.data.changes.map(({ itemId, ...patch }) => ({ itemId, patch }));
     await applyItemChanges(req, res, strParam(req.params.versionId), changes);
   });
+
+  // Split a class block into whole-period pieces ({ sizes: [1, 2] }) or join it with the next piece.
+  const segmentRoute = (make: (ctx: LoadedWorkspace['ctx'], versionId: string, itemId: string, body: unknown) => SegmentPlan) =>
+    async (req: Request, res: Response) => {
+      if (!['admin', 'scheduler'].includes(req.user?.role ?? '')) return void res.status(403).json({ error: 'เฉพาะผู้ดูแลระบบหรือผู้จัดตารางเท่านั้น' });
+      const versionId = strParam(req.params.versionId);
+      const itemId = strParam(req.params.itemId);
+      try {
+        const ws = await loadContextFromDb({ versionId, profileName: String(req.body?.profileName ?? 'competition') });
+        const plan = make(ws.ctx, versionId, itemId, req.body);
+        // Weekly moves/cancellations and pending requests point at these item ids; splitting would orphan them.
+        const [ex] = await pool.query<RowDataPacket[]>('SELECT COUNT(*) AS n FROM schedule_exceptions WHERE item_id IN (?)', [plan.removeIds]);
+        const [reqs] = await pool
+          .query<RowDataPacket[]>("SELECT payload FROM change_requests WHERE status LIKE 'pending%'")
+          .catch(() => [[] as RowDataPacket[]] as const);
+        const pending = reqs.some((r) => plan.removeIds.some((id) => JSON.stringify(r.payload).includes(id)));
+        if (Number(ex[0]?.n ?? 0) > 0 || pending) {
+          throw new Error('คาบนี้มีการย้าย งดสอน หรือคำขอรายสัปดาห์ค้างอยู่ — คืนตามตารางหลักหรือตัดสินคำขอก่อน');
+        }
+        const before = evaluateSchedule(ws.ctx, { includePassedExplanations: false }).hardCount;
+        const after = evaluateSchedule(withPlan(ws.ctx, plan), { includePassedExplanations: false }).hardCount;
+        if (after > before) throw new Error('ทำไม่ได้: จะทำให้ผิดเงื่อนไข Hard (เช่น วิชานี้ต้องเรียนติดกัน)');
+        await applySegmentPlan({ ctx: ws.ctx, versionId, plan, updatedBy: req.user?.accountId ?? null });
+        res.json({ ok: true, label: plan.label, pattern: plan.pattern });
+      } catch (err) {
+        res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+      }
+    };
+  router.post(
+    '/schedule/:versionId/items/:itemId/split',
+    segmentRoute((ctx, versionId, itemId, body) => {
+      const parsed = z.object({ sizes: z.array(z.number().int().min(1).max(12)).min(2).max(12) }).safeParse(body);
+      if (!parsed.success) throw new Error('รูปแบบการแบ่งคาบไม่ถูกต้อง');
+      return planSplit(ctx, versionId, itemId, parsed.data.sizes);
+    }),
+  );
+  router.post('/schedule/:versionId/items/:itemId/join', segmentRoute((ctx, versionId, itemId) => planJoin(ctx, versionId, itemId)));
 
   router.post('/schedule/:versionId/items/:itemId/fix-options', async (req: Request, res: Response) => {
     const versionId = strParam(req.params.versionId);

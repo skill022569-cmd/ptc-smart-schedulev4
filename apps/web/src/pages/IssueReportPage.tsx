@@ -100,8 +100,8 @@ function ManagerIssuePage({ profile }: { profile: string }) {
         <p className="text-sm text-slate-500">จัดการครูลา/ห้องเสียเฉพาะวันที่ผ่านตาราง `schedule_exceptions` โดยไม่แตะต้องตารางหลัก</p>
       </div>
 
-      {err && <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{err}</div>}
-      {msg && <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{msg}</div>}
+      {err && <div className="anim-alert rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{err}</div>}
+      {msg && <div className="anim-alert rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{msg}</div>}
 
       <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-white p-5 sm:grid-cols-2 lg:grid-cols-4">
         <label className="text-sm">
@@ -241,8 +241,8 @@ function TeacherIssueForm({ profile, jwtStaffId }: { profile: string; jwtStaffId
         <p className="text-sm text-slate-500">ส่งเรื่องถึงผู้ดูแลระบบ · คำขอลามีผลเมื่อผู้ดูแลอนุมัติและจัดครูสอนแทนหรือย้ายคาบให้</p>
       </div>
 
-      {err && <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{err}</div>}
-      {msg && !err && <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">✓ {msg}</div>}
+      {err && <div className="anim-alert rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{err}</div>}
+      {msg && !err && <div className="anim-alert rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">✓ {msg}</div>}
 
       <form onSubmit={(e) => void submit(e)} className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-white p-5 sm:grid-cols-2 lg:grid-cols-3">
         {!jwtStaffId && (

@@ -106,7 +106,7 @@ export function RunCenterPage({
         </div>
       </div>
 
-      {error && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
+      {error && <div className="anim-alert rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
 
       {latest && (
         <div className="rounded-xl border border-emerald-200 bg-white p-5 shadow-xs">

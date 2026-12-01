@@ -385,8 +385,8 @@ export function WeeklyPage({
         )}
       </div>
 
-      {msg && !err && <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">✓ {msg}</div>}
-      {err && <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{err}</div>}
+      {msg && !err && <div className="anim-alert rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">✓ {msg}</div>}
+      {err && <div className="anim-alert rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{err}</div>}
       {placing && (
         <div className="flex items-center justify-between rounded-lg border border-gold-500 bg-gold-100 px-3 py-2 text-sm text-slate-800">
           <span>
@@ -429,7 +429,7 @@ export function WeeklyPage({
                       const actionable = !!m && !!(placing ?? (selected && canAct(selected)));
                       const tone = actionable
                         ? m!.ok
-                          ? 'bg-emerald-50 hover:bg-emerald-100 cursor-pointer'
+                          ? 'bg-emerald-50 hover:bg-emerald-100 cursor-pointer anim-glow'
                           : m!.altRooms?.length
                             ? 'bg-amber-50 hover:bg-amber-100 cursor-pointer'
                             : 'bg-slate-100'
@@ -468,9 +468,17 @@ export function WeeklyPage({
                                     e.stopPropagation();
                                     clickCard(o);
                                   }}
-                                  className={`flex min-h-14 flex-1 flex-col items-center justify-center rounded-md border px-2 py-1 text-center text-[11px] leading-snug ${KIND_CARD[kind]} ${ring}`}
+                                  className={`lift flex min-h-14 flex-1 flex-col items-center justify-center rounded-md border px-2 py-1 text-center text-[11px] leading-snug ${KIND_CARD[kind]} ${ring}`}
                                 >
                                   <KindBadge kind={kind} />
+                                  {(() => {
+                                    const n = maps.off.get(o.item.offeringId)?.splitPattern?.length ?? 1;
+                                    return n > 1 ? (
+                                      <span className="mb-0.5 rounded bg-white/85 px-1 text-[10px] font-bold text-indigo-800" title="ช่วงของวิชานี้ในสัปดาห์">
+                                        ช่วง {o.item.segmentIndex + 1}/{n}
+                                      </span>
+                                    ) : null;
+                                  })()}
                                   {badge && <span className={`mb-0.5 rounded px-1.5 text-[10px] font-semibold ${badge.cls}`}>{badge.text}</span>}
                                   {o.roomId !== o.item.roomId && <span className="mb-0.5 rounded bg-amber-100 px-1.5 text-[10px] font-semibold text-amber-800">เปลี่ยนห้อง</span>}
                                   {pendingKeys.has(o.id) && <span className="mb-0.5 rounded bg-indigo-100 px-1.5 text-[10px] font-semibold text-indigo-800">⏳ รออนุมัติ</span>}
@@ -501,7 +509,7 @@ export function WeeklyPage({
           <KindLegend />
         </div>
 
-        <aside className={`space-y-4 ${isStudent ? 'hidden' : ''}`}>
+        <aside className={`anim-stagger space-y-4 ${isStudent ? 'hidden' : ''}`}>
           {selected && (
             <section className="rounded-xl border-2 border-indigo-200 bg-white p-4">
               <div className="flex items-start justify-between gap-2">
@@ -764,8 +772,8 @@ export function WeeklyPage({
       </div>
 
       {roomPick && selected && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true" aria-label="เลือกห้องเรียน">
-          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
+        <div className="anim-fade fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true" aria-label="เลือกห้องเรียน">
+          <div className="anim-pop w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
             <div className="flex items-start justify-between">
               <div>
                 <h2 className="text-lg font-bold text-slate-900">เลือกห้องเรียน</h2>
@@ -858,9 +866,9 @@ export function WeeklyPage({
       )}
 
       {asking && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true" aria-labelledby="reason-title">
+        <div className="anim-fade fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true" aria-labelledby="reason-title">
           <form
-            className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl"
+            className="anim-pop w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl"
             onSubmit={(e) => {
               e.preventDefault();
               sendAsk();

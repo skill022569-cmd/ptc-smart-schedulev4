@@ -407,6 +407,17 @@ export const api = {
       `/api/schedule/${encodeURIComponent(versionId)}/items-batch`,
       { method: 'POST', body: JSON.stringify({ changes }) },
     ),
+  /** Cut a class block into whole-period pieces (sizes add up to its length) or join it with its next piece. */
+  splitItem: (versionId: string, itemId: string, sizes: number[]) =>
+    mutateRequest<{ ok: true; label: string; pattern: number[] }>(
+      `/api/schedule/${encodeURIComponent(versionId)}/items/${encodeURIComponent(itemId)}/split`,
+      { method: 'POST', body: JSON.stringify({ sizes }) },
+    ),
+  joinItem: (versionId: string, itemId: string) =>
+    mutateRequest<{ ok: true; label: string; pattern: number[] }>(
+      `/api/schedule/${encodeURIComponent(versionId)}/items/${encodeURIComponent(itemId)}/join`,
+      { method: 'POST', body: '{}' },
+    ),
   fixOptions: (versionId: string, itemId: string, profileName = 'competition') =>
     mutateRequest<{ options: FixOption[] }>(
       `/api/schedule/${encodeURIComponent(versionId)}/items/${encodeURIComponent(itemId)}/fix-options`,

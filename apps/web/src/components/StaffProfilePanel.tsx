@@ -117,8 +117,8 @@ export function StaffProfilePanel({
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label={`โปรไฟล์ ${staff.fullName}`}>
-      <div className="absolute inset-0 bg-slate-900/40" onClick={onClose} />
-      <div className="relative flex h-full w-full max-w-2xl flex-col overflow-y-auto bg-slate-50 shadow-2xl">
+      <div className="anim-fade absolute inset-0 bg-slate-900/40" onClick={onClose} />
+      <div className="anim-drawer-right relative flex h-full w-full max-w-2xl flex-col overflow-y-auto bg-slate-50 shadow-2xl">
         <div className="bg-linear-to-r from-indigo-900 to-indigo-700 px-6 pb-5 pt-4 text-white">
           <div className="flex justify-end">
             <button type="button" onClick={onClose} className="rounded p-1 hover:bg-white/10" aria-label="ปิด">

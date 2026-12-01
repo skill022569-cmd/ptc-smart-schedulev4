@@ -9,7 +9,7 @@ import {
   useSensors,
   type DragEndEvent,
 } from '@dnd-kit/core';
-import { ArrowRightLeft, Inbox, Lock, MoveRight, Redo2, RefreshCw, Undo2, Unlock, X } from 'lucide-react';
+import { ArrowRightLeft, Inbox, Link2, Lock, MoveRight, Redo2, RefreshCw, Scissors, Undo2, Unlock, X } from 'lucide-react';
 import { DAY_NAMES_TH, learningKindOf, planCellActions, type AccountRole, type LearningKind, type ScheduleItem } from '@ptc/shared';
 import { KIND_CARD, KindBadge, KindLegend } from '../components/LearningKind';
 import { PageSkeleton } from '../components/PageSkeleton';
@@ -38,6 +38,7 @@ function Card({
   title,
   lines,
   kind,
+  part,
   state,
   hint,
   editable,
@@ -48,6 +49,8 @@ function Card({
   title: string;
   lines: string[];
   kind: LearningKind;
+  /** "k/n" when the subject's weekly periods are cut into n pieces. */
+  part?: string;
   state: 'selected' | 'swap' | 'blocked' | 'normal';
   hint?: string;
   editable: boolean;
@@ -84,11 +87,16 @@ function Card({
           onClick();
         }
       }}
-      className={`relative flex min-h-16 flex-1 flex-col items-center justify-center rounded-md border px-2 py-1.5 text-center text-[11px] leading-snug shadow-xs transition ${KIND_CARD[kind]} ${ring} ${
+      className={`relative flex min-h-16 flex-1 flex-col items-center justify-center rounded-md border px-2 py-1.5 text-center text-[11px] leading-snug shadow-xs lift ${KIND_CARD[kind]} ${ring} ${
         editable && !item.isLocked ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
       } ${isDragging ? 'opacity-40' : ''}`}
     >
       {item.isLocked && <Lock className="absolute right-1 top-1 h-3 w-3 text-gold-600" aria-label="ล็อกไว้" />}
+      {part && (
+        <span className="absolute left-1 top-1 rounded bg-white/85 px-1 text-[10px] font-bold text-indigo-800" title={`ช่วงที่ ${part} ของวิชานี้ในสัปดาห์`}>
+          {part}
+        </span>
+      )}
       <KindBadge kind={kind} />
       <div className="font-semibold text-slate-800">{title}</div>
       {lines.map((l) => (
@@ -118,7 +126,7 @@ function Cell({
   const { setNodeRef, isOver } = useDroppable({ id });
   const bg =
     tone === 'move'
-      ? 'bg-emerald-50 hover:bg-emerald-100 cursor-pointer'
+      ? 'bg-emerald-50 hover:bg-emerald-100 cursor-pointer anim-glow'
       : tone === 'blocked'
         ? 'bg-slate-100'
         : tone === 'lunch'
@@ -392,6 +400,42 @@ export function WorkspacePage({ profile, role }: { profile: string; role: Accoun
     return s.ok ? { state: 'swap', hint: 'คลิกเพื่อสลับคาบกัน' } : { state: 'blocked', hint: s.reason };
   };
 
+  // ---- split a block into whole periods / join it with the next piece ----
+  const partOf = (i: ScheduleItem) => {
+    const n = maps.off.get(i.offeringId)?.splitPattern?.length ?? 1;
+    return n > 1 ? `${i.segmentIndex + 1}/${n}` : undefined;
+  };
+  /** Every way to cut `d` periods into 2+ whole pieces (in order); long blocks get the two-piece cuts and all-singles. */
+  const cutsOf = (d: number): number[][] => {
+    if (d > 4) return [...Array.from({ length: d - 1 }, (_, k) => [k + 1, d - k - 1]), Array(d).fill(1)];
+    const out: number[][] = [];
+    const walk = (left: number, acc: number[]) => {
+      if (left === 0) return void (acc.length >= 2 && out.push(acc));
+      for (let k = 1; k <= left; k++) walk(left - k, [...acc, k]);
+    };
+    walk(d, []);
+    return out.sort((a, b) => a.length - b.length);
+  };
+  const nextPiece = (i: ScheduleItem) =>
+    ctx.items.find((x) => x.offeringId === i.offeringId && x.segmentIndex === i.segmentIndex + 1 && x.subgroupId === i.subgroupId);
+  const canJoin = (i: ScheduleItem) => {
+    const n = nextPiece(i);
+    return !!n && i.status === 'scheduled' && n.status === 'scheduled' && n.dayOfWeek === i.dayOfWeek && n.startPeriod === i.startPeriod! + i.duration && n.roomId === i.roomId;
+  };
+  const reshape = (doing: string, send: () => Promise<{ label: string }>) => {
+    setErr('');
+    setMsg(doing);
+    setSelectedId(null);
+    save(async () => {
+      const r = await send();
+      // Piece ids change, so the move history no longer points at real classes.
+      setHistory([]);
+      setPos(0);
+      await load(true);
+      setMsg(`${r.label}แล้ว — ครั้งหน้าที่จัดตารางอัตโนมัติจะใช้การแบ่งนี้ด้วย`);
+    });
+  };
+
   const okMoves = (plan?.moves ?? []).filter((m) => m.ok);
   const okSwaps = (plan?.swaps ?? []).filter((s) => s.ok);
   const blocked = [...(plan?.swaps ?? []).filter((s) => !s.ok)];
@@ -482,8 +526,8 @@ export function WorkspacePage({ profile, role }: { profile: string; role: Accoun
         </div>
       </div>
 
-      {msg && !err && <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">✓ {msg}</div>}
-      {err && <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{err}</div>}
+      {msg && !err && <div className="anim-alert rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">✓ {msg}</div>}
+      {err && <div className="anim-alert rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{err}</div>}
 
       <DndContext
         sensors={sensors}
@@ -544,6 +588,7 @@ export function WorkspacePage({ profile, role }: { profile: string; role: Accoun
                                 title={`${subj?.subjectCode ?? ''} ${subj?.subjectName ?? ''}`}
                                 lines={linesOf(i)}
                                 kind={kindOf(i)}
+                                part={partOf(i)}
                                 state={state}
                                 hint={hint}
                                 editable={canEdit}
@@ -562,7 +607,7 @@ export function WorkspacePage({ profile, role }: { profile: string; role: Accoun
             <KindLegend />
           </div>
 
-          <aside className="space-y-4">
+          <aside className="anim-stagger space-y-4">
             {selected && (
               <section className="rounded-xl border-2 border-indigo-200 bg-white p-4">
                 <div className="flex items-start justify-between gap-2">
@@ -600,6 +645,47 @@ export function WorkspacePage({ profile, role }: { profile: string; role: Accoun
                         </button>
                       )}
                     </div>
+
+                    {versionId && (selected.duration >= 2 || canJoin(selected)) && (
+                      <div className="mt-4 rounded-lg border border-gold-500/60 bg-gold-100/40 p-2.5">
+                        <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-800">
+                          <Scissors className="h-4 w-4 text-gold-600" /> แบ่งคาบ ({selected.duration} คาบติดกัน{partOf(selected) ? ` · ช่วง ${partOf(selected)}` : ''})
+                        </h3>
+                        {selected.duration >= 2 && (
+                          <>
+                            <p className="mt-0.5 text-[11px] text-slate-500">เลือกว่าจะแบ่งเป็นช่วงละกี่คาบ (คาบละ 1 ชม.) แล้วย้ายแต่ละช่วงแยกกันได้</p>
+                            <div className="mt-1.5 flex flex-wrap gap-1.5">
+                              {cutsOf(selected.duration).map((sizes) => (
+                                <button
+                                  key={sizes.join('+')}
+                                  type="button"
+                                  disabled={!!selected.isLocked}
+                                  onClick={() =>
+                                    reshape(`กำลังแบ่ง ${subjectOf(selected)?.subjectCode ?? ''} เป็น ${sizes.join('+')} คาบ…`, () => api.splitItem(versionId, selected.id, sizes))
+                                  }
+                                  className="rounded-md border border-gold-500 bg-white px-2 py-1 text-xs font-semibold text-slate-800 transition hover:-translate-y-0.5 hover:bg-gold-100 disabled:opacity-40"
+                                >
+                                  {sizes.join(' + ')}
+                                </button>
+                              ))}
+                            </div>
+                          </>
+                        )}
+                        {canJoin(selected) && (
+                          <button
+                            type="button"
+                            disabled={!!selected.isLocked}
+                            onClick={() =>
+                              reshape(`กำลังรวม ${subjectOf(selected)?.subjectCode ?? ''} กับช่วงถัดไป…`, () => api.joinItem(versionId, selected.id))
+                            }
+                            className="mt-2 inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium hover:bg-slate-50 disabled:opacity-40"
+                          >
+                            <Link2 className="h-3.5 w-3.5" /> รวมกับช่วงถัดไป → {selected.duration + nextPiece(selected)!.duration} คาบติดกัน
+                          </button>
+                        )}
+                        {selected.isLocked && <p className="mt-1 text-[11px] text-slate-500">ปลดล็อกก่อนจึงแบ่งหรือรวมได้</p>}
+                      </div>
+                    )}
 
                     <h3 className="mt-4 flex items-center gap-1.5 text-sm font-bold text-emerald-800">
                       <MoveRight className="h-4 w-4" /> ย้ายไปคาบว่าง ({okMoves.length})
@@ -683,6 +769,7 @@ export function WorkspacePage({ profile, role }: { profile: string; role: Accoun
                         title={`${subj?.subjectCode ?? ''} ${subj?.subjectName ?? ''}`}
                         lines={[`${i.duration} คาบ · ${groupsOf(i)}`, teachersOf(i)]}
                         kind={kindOf(i)}
+                        part={partOf(i)}
                         state={i.id === selectedId ? 'selected' : 'normal'}
                         editable={canEdit}
                         onClick={() => onCardClick(i)}

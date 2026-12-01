@@ -73,10 +73,10 @@ export function ApprovalsPage({ profile, onDecided }: { profile: string; onDecid
         <p className="mt-1 text-sm text-slate-500">คำขอจากครูทั้งหมดรวมไว้ที่นี่ · อนุมัติแล้วระบบปรับตารางให้ทันที โดยตรวจก่อนว่าไม่ชนกับคาบอื่น</p>
       </div>
 
-      {msg && !err && <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">✓ {msg}</div>}
-      {err && <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{err}</div>}
+      {msg && !err && <div className="anim-alert rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">✓ {msg}</div>}
+      {err && <div className="anim-alert rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{err}</div>}
 
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+      <div className="anim-stagger grid grid-cols-1 gap-5 xl:grid-cols-2">
         <section className="rounded-xl border border-slate-200 bg-white p-4">
           <h2 className="flex items-center gap-1.5 font-bold text-slate-900">
             <UserX className="h-4 w-4 text-amber-700" /> คำขอลา ({leaves.length})
@@ -190,7 +190,7 @@ export function ApprovalsPage({ profile, onDecided }: { profile: string; onDecid
               const prop = (i.agentProposal ?? {}) as LeaveProposal;
               const fixes = i.category === 'room_outage' && (prop.affectedItemCount ?? 0) > 0 ? (prop.options ?? []) : [];
               return (
-                <li key={i.id} className="rounded-lg border border-rose-200 bg-rose-50/50 p-3 text-sm">
+                <li key={i.id} className="anim-alert rounded-lg border border-rose-200 bg-rose-50/50 p-3 text-sm">
                   <div className="font-semibold text-slate-900">
                     {PROBLEM_TH[i.category] ?? i.category}
                     {roomCode(i.affectedRoomId) && i.category === 'room_outage' ? ` · ห้อง ${roomCode(i.affectedRoomId)}` : ''} · {thDate(i.affectedDate)}

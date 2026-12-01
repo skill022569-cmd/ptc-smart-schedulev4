@@ -389,8 +389,8 @@ export function App() {
 
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 flex md:hidden">
-          <div className="fixed inset-0 bg-slate-900/50" onClick={() => setMobileMenuOpen(false)} />
-          <aside className="relative z-10 flex w-72 flex-col bg-white shadow-xl">
+          <div className="anim-fade fixed inset-0 bg-slate-900/50" onClick={() => setMobileMenuOpen(false)} />
+          <aside className="anim-drawer relative z-10 flex w-72 flex-col bg-white shadow-xl">
             <div className="flex items-center justify-between border-b-4 border-gold-500 bg-indigo-900 px-4 py-3 text-white">
               <span className="flex items-center gap-2 font-bold">
                 <img src="/college-logo.png" alt="" width={28} height={28} className="h-7 w-7 rounded-full bg-white" />
@@ -429,7 +429,11 @@ export function App() {
         <div className="flex min-w-0 flex-1 flex-col">
           <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6">
             <ErrorBoundary resetKey={`${activeTab}-${profile}-${role}`}>
-              <Suspense fallback={<PageSkeleton />}>{renderPage()}</Suspense>
+              <Suspense fallback={<PageSkeleton />}>
+                <div key={`${page}-${tableMode}-${effectiveRole}`} className="anim-page">
+                  {renderPage()}
+                </div>
+              </Suspense>
             </ErrorBoundary>
           </main>
           <footer className="border-t border-slate-200 bg-white px-6 py-3 text-center text-xs text-slate-500">
@@ -439,8 +443,8 @@ export function App() {
       </div>
 
       {loginOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
+        <div className="anim-fade fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="anim-pop w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-bold text-slate-900">เข้าสู่ระบบ (JWT)</h2>
               <button
