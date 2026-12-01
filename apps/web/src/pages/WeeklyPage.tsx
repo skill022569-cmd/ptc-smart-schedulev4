@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { ArrowRightLeft, BookOpen, CalendarClock, Check, ChevronLeft, ChevronRight, DoorOpen, Inbox, Link2, Lock, MoveRight, Plus, RotateCcw, Scissors, Send, Unlock, X, XCircle } from 'lucide-react';
 import {
   DAY_NAMES_TH,
@@ -157,6 +158,12 @@ export function WeeklyPage({
   const lunch = view === 'group' ? maps.group.get(target)?.lunchPeriod : undefined;
 
   // ---- actions (screen updates first, server confirms; a refusal reloads the server copy) ----
+  /** Apply a change as a view transition so a moved class glides to its new cell (instant where unsupported or reduced motion). */
+  const glide = (update: () => void) => {
+    const d = document as Document & { startViewTransition?: (cb: () => void) => unknown };
+    if (!d.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return update();
+    d.startViewTransition(() => flushSync(update));
+  };
   const localSet = (o: Occurrence, to: { date: string; period: number } | null, roomId: string | null = null) =>
     setExceptions((xs) => [
       ...xs.filter((e) => !(e.itemId === o.item.id && e.exceptionDate === o.originalDate)),
@@ -210,18 +217,18 @@ export function WeeklyPage({
         ? `ลงสอนชดเชย ${what} ใน ${slotText(date, period)}${inRoom}`
         : `ย้าย ${what} เฉพาะสัปดาห์นี้ → ${slotText(date, period)}${inRoom}`;
     if (!isAdmin) return ask(`${label} `, { kind: 'move_week', itemId: o.item.id, date: o.originalDate, to: { date, period }, roomId });
-    localSet(o, { date, period }, roomId);
+    glide(() => localSet(o, { date, period }, roomId));
     void run(label, () => api.setDatedSlot(o.item.id, o.originalDate, { date, period }, roomId));
   };
   const cancel = (o: Occurrence) => {
     if (!isAdmin) return ask(`งดสอน ${subjectOf(o)?.subjectCode ?? ''} ${slotText(o.date, o.period)} `, { kind: 'cancel_week', itemId: o.item.id, date: o.originalDate });
-    localSet(o, null);
+    glide(() => localSet(o, null));
     void run(`งดสอน ${subjectOf(o)?.subjectCode ?? ''} ${slotText(o.date, o.period)} → บันทึกเป็นคาบค้างสอน`, () =>
       api.setDatedSlot(o.item.id, o.originalDate, null),
     );
   };
   const restore = (o: Occurrence) => {
-    setExceptions((xs) => xs.filter((e) => !(e.itemId === o.item.id && e.exceptionDate === o.originalDate)));
+    glide(() => setExceptions((xs) => xs.filter((e) => !(e.itemId === o.item.id && e.exceptionDate === o.originalDate))));
     void run(`คืน ${subjectOf(o)?.subjectCode ?? ''} กลับตามตารางหลัก`, () => api.restoreDated(o.item.id, o.originalDate));
   };
   const swap = (a: Occurrence, b: Occurrence) => {
@@ -229,8 +236,10 @@ export function WeeklyPage({
     const B = { itemId: b.item.id, date: b.originalDate };
     const text = `สลับ ${subjectOf(a)?.subjectCode} ⇄ ${subjectOf(b)?.subjectCode} เฉพาะสัปดาห์นี้`;
     if (!isAdmin) return ask(`${text} `, { kind: 'swap_week', a: A, b: B });
-    localSet(a, { date: b.date!, period: b.period! });
-    localSet(b, { date: a.date!, period: a.period! });
+    glide(() => {
+      localSet(a, { date: b.date!, period: b.period! });
+      localSet(b, { date: a.date!, period: a.period! });
+    });
     void run(text, () => api.swapDated(A, B));
   };
   const permanent = (o: Occurrence, day: number, period: number, roomId: string | null = null) => {
@@ -248,7 +257,7 @@ export function WeeklyPage({
     change: (xs: ScheduleItem[]) => ScheduleItem[],
     extra?: { teachers?: Array<{ itemId: string; staffId: string }>; offering?: { id: string; pattern: number[] } },
   ) =>
-    setData((d) =>
+    glide(() => setData((d) =>
       d && {
         ...d,
         context: {
@@ -260,7 +269,7 @@ export function WeeklyPage({
             : d.context.offerings,
         },
       },
-    );
+    ));
   const masterSave = (label: string, send: () => Promise<unknown>) =>
     void run(label, async () => {
       try {
@@ -314,14 +323,19 @@ export function WeeklyPage({
     walk(d, []);
     return out.sort((a, b) => a.length - b.length);
   };
-  const nextPiece = (it: ScheduleItem) =>
-    ctx.items.find((x) => x.offeringId === it.offeringId && x.segmentIndex === it.segmentIndex + 1 && x.subgroupId === it.subgroupId);
+  const pieceAt = (it: ScheduleItem, seg: number) =>
+    ctx.items.find((x) => x.offeringId === it.offeringId && x.segmentIndex === seg && x.subgroupId === it.subgroupId);
+  const nextPiece = (it: ScheduleItem) => pieceAt(it, it.segmentIndex + 1);
+  /** Join the selected piece with its next one — or, for the last piece, the previous piece with this one. */
+  const joinFrom = (it: ScheduleItem) => (nextPiece(it) ? it : pieceAt(it, it.segmentIndex - 1));
   const canJoin = (it: ScheduleItem) => {
-    const n = nextPiece(it);
-    return !!n && it.status === 'scheduled' && n.status === 'scheduled' && n.dayOfWeek === it.dayOfWeek && n.startPeriod === it.startPeriod! + it.duration && n.roomId === it.roomId;
+    const a = joinFrom(it);
+    const b = a && nextPiece(a);
+    return !!a && !!b && (a.status === 'unplaced_tray') === (b.status === 'unplaced_tray');
   };
-  const hasWeekly = (it: ScheduleItem) =>
-    exceptions.some((e) => e.itemId === it.id) || weekly.requests.some((r) => r.status.startsWith('pending') && JSON.stringify(r.payload).includes(it.id));
+  const touching = (a: ScheduleItem, b: ScheduleItem) =>
+    a.status === 'scheduled' && b.status === 'scheduled' && b.dayOfWeek === a.dayOfWeek && b.startPeriod === a.startPeriod! + a.duration && b.roomId === a.roomId;
+  const pendingFor = (it: ScheduleItem) => weekly.requests.some((r) => r.status.startsWith('pending') && JSON.stringify(r.payload).includes(it.id));
   const split = (it: ScheduleItem, sizes: number[]) => {
     const s = it.segmentIndex;
     const tracks = ctx.items.filter((i) => i.offeringId === it.offeringId && i.segmentIndex === s);
@@ -347,10 +361,16 @@ export function WeeklyPage({
     );
     masterSave(`แบ่ง ${codeOf(it)} เป็น ${sizes.join('+')} คาบแล้ว — คลิกแต่ละช่วงเพื่อย้ายแยกกัน`, () => api.splitItem(weekly.versionId, it.id, sizes));
   };
-  const join = (it: ScheduleItem) => {
+  const join = (sel: ScheduleItem) => {
+    const it = joinFrom(sel)!;
     const s = it.segmentIndex;
     const nxt = nextPiece(it)!;
     const pattern = patternOf(it);
+    // Pieces far apart: the server picks a free spot for the joined block, so wait for its answer.
+    if (!touching(it, nxt)) {
+      masterSave(`รวม ${codeOf(it)} กลับเป็นบล็อกเดียว ${it.duration + nxt.duration} คาบแล้ว`, () => api.joinItem(weekly.versionId, it.id));
+      return;
+    }
     setMaster(
       (xs) =>
         xs
@@ -386,17 +406,30 @@ export function WeeklyPage({
 
   // ---- grid ----
   const days = [1, 2, 3, 4, 5, 6, 7];
+  /** A class cut across two cells renders twice; only its first card carries the transition name. */
+  const named = new Set<string>();
+  /** Classes moved away from (or cancelled in) their usual slot this week: shown struck through where they used to be. */
+  const ghosts = occs.filter(
+    (o) => inView(o) && inWeek(o.originalDate) && o.item.startPeriod != null && (o.date === null || o.date !== o.originalDate || o.period !== o.item.startPeriod),
+  );
   const blocksOf = (day: number) => {
     const date = addDays(weekStart, day - 1);
     const onDay = placed.filter((o) => o.date === date);
+    const gone = ghosts.filter((o) => o.originalDate === date);
+    const starts = [...onDay.map((o) => ({ p: o.period!, d: o.item.duration })), ...gone.map((o) => ({ p: o.item.startPeriod!, d: o.item.duration }))];
     const ps = periods.map((t) => t.period);
-    const out: Array<{ period: number; span: number; here: Occurrence[] }> = [];
+    const out: Array<{ period: number; span: number; here: Occurrence[]; away: Occurrence[] }> = [];
     for (let k = 0; k < ps.length; ) {
       const p = ps[k]!;
-      const want = Math.max(1, ...onDay.filter((o) => o.period === p).map((o) => o.item.duration));
+      const want = Math.max(1, ...starts.filter((x) => x.p === p).map((x) => x.d));
       let span = 1;
-      while (span < want && ps[k + span] === p + span && !onDay.some((o) => o.period === p + span)) span++;
-      out.push({ period: p, span, here: onDay.filter((o) => o.period! <= p && p < o.period! + o.item.duration) });
+      while (span < want && ps[k + span] === p + span && !starts.some((x) => x.p === p + span)) span++;
+      out.push({
+        period: p,
+        span,
+        here: onDay.filter((o) => o.period! <= p && p < o.period! + o.item.duration),
+        away: gone.filter((o) => o.item.startPeriod! <= p && p < o.item.startPeriod! + o.item.duration),
+      });
       k += span;
     }
     return out;
@@ -546,7 +579,7 @@ export function WeeklyPage({
                       <div className="text-[10px] font-normal text-slate-500">{thDate(date)}</div>
                       {weekend && <div className="text-[10px] font-normal text-gold-600">วันสอนชดเชย</div>}
                     </th>
-                    {blocksOf(day).map(({ period, span, here }) => {
+                    {blocksOf(day).map(({ period, span, here, away }) => {
                       const m = moveAt.get(`${day}:${period}`);
                       const actionable = !!m && !!(placing ?? (selected && canAct(selected)));
                       const tone = actionable
@@ -567,7 +600,31 @@ export function WeeklyPage({
                           className={`h-16 min-w-28 border border-slate-200 p-1 align-top ${tone}`}
                         >
                           <div className="flex h-full flex-col gap-1">
+                            {away.map((o) => (
+                              <button
+                                key={`away-${o.id}`}
+                                type="button"
+                                disabled={isStudent}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setPlacingId(null);
+                                  setSelectedId(o.id);
+                                }}
+                                title={o.date ? `ย้ายไป ${slotText(o.date, o.period)}` : 'งดสอน — รอสอนชดเชย'}
+                                className={`anim-fade flex min-h-12 flex-1 flex-col items-center justify-center rounded-md border border-dashed px-2 py-1 text-center text-[11px] leading-snug transition ${
+                                  o.id === selectedId ? 'border-indigo-500 bg-indigo-50/60' : 'border-slate-300 bg-slate-50/80 hover:bg-slate-100'
+                                }`}
+                              >
+                                <span className="font-semibold text-slate-400 line-through decoration-rose-500/80 decoration-2">
+                                  {subjectOf(o)?.subjectCode} {subjectOf(o)?.subjectName}
+                                </span>
+                                <span className={`mt-0.5 rounded px-1.5 text-[10px] font-semibold ${o.date ? 'bg-sky-50 text-sky-700' : 'bg-rose-50 text-rose-600'}`}>
+                                  {o.date ? `ย้ายไป ${slotText(o.date, o.period)}` : 'งดสอน · รอสอนชดเชย'}
+                                </span>
+                              </button>
+                            ))}
                             {here.map((o) => {
+                              const vt = named.has(o.id) ? undefined : (named.add(o.id), `c${o.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`);
                               const s = subjectOf(o);
                               const sw = swapWith.get(o.id);
                               const ring =
@@ -590,7 +647,8 @@ export function WeeklyPage({
                                     e.stopPropagation();
                                     clickCard(o);
                                   }}
-                                  className={`lift anim-pop flex min-h-14 flex-1 flex-col items-center justify-center rounded-md border px-2 py-1 text-center text-[11px] leading-snug ${KIND_CARD[kind]} ${ring}`}
+                                  style={vt ? ({ viewTransitionName: vt } as React.CSSProperties) : undefined}
+                                  className={`lift flex min-h-14 flex-1 flex-col items-center justify-center rounded-md border px-2 py-1 text-center text-[11px] leading-snug ${KIND_CARD[kind]} ${ring}`}
                                 >
                                   <KindBadge kind={kind} />
                                   {(() => {
@@ -782,8 +840,8 @@ export function WeeklyPage({
                       <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-800">
                         <Scissors className="h-4 w-4 text-gold-600" /> แบ่งคาบ ({selected.item.duration} คาบติดกัน{partOf(selected.item) ? ` · ช่วง ${partOf(selected.item)}` : ''})
                       </h3>
-                      {hasWeekly(selected.item) ? (
-                        <p className="mt-0.5 text-[11px] text-slate-600">คาบนี้มีการย้าย งดสอน หรือคำขอรายสัปดาห์อยู่ — กด "คืนตามตารางหลัก" หรือตัดสินคำขอก่อน จึงแบ่งหรือรวมได้</p>
+                      {pendingFor(selected.item) ? (
+                        <p className="mt-0.5 text-[11px] text-slate-600">มีคำขอของครูเกี่ยวกับคาบนี้รออนุมัติ — ตัดสินคำขอที่เมนู "อนุมัติการลา &amp; ย้ายคาบ" ก่อน จึงแบ่งหรือรวมได้</p>
                       ) : selected.item.isLocked ? (
                         <p className="mt-0.5 text-[11px] text-slate-600">ปลดล็อกก่อนจึงแบ่งหรือรวมได้</p>
                       ) : (
@@ -811,7 +869,14 @@ export function WeeklyPage({
                               onClick={() => join(selected.item)}
                               className="mt-2 inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium transition hover:-translate-y-0.5 hover:bg-slate-50"
                             >
-                              <Link2 className="h-3.5 w-3.5" /> รวมกับช่วงถัดไป → {selected.item.duration + nextPiece(selected.item)!.duration} คาบติดกัน
+                              <Link2 className="h-3.5 w-3.5" />{' '}
+                              {(() => {
+                                const a = joinFrom(selected.item)!;
+                                const b = nextPiece(a)!;
+                                return touching(a, b)
+                                  ? `รวม ${partOf(a)} กับ ${partOf(b)} → ${a.duration + b.duration} คาบติดกัน`
+                                  : `รวม ${partOf(a)} กับ ${partOf(b)} กลับเป็นบล็อกเดียว (${a.duration + b.duration} คาบ) — ระบบหาช่องว่างให้`;
+                              })()}
                             </button>
                           )}
                         </>

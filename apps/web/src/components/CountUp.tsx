@@ -23,5 +23,5 @@ export function CountUp({ value, decimals = 0, ms = 700 }: { value: number; deci
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [value, ms]);
-  return <>{shown.toFixed(decimals)}</>;
+  return <span className="tabular-nums">{shown.toFixed(decimals)}</span>;
 }

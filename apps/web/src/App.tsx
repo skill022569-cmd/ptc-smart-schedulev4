@@ -235,13 +235,13 @@ export function App() {
         onFocus={() => api.prefetchTab(item.id, profile)}
         onClick={() => navigate(item.id)}
         aria-current={active ? 'page' : undefined}
-        className={`group flex w-full items-center gap-2.5 rounded-md border-l-4 px-3 py-2.5 text-left text-sm font-medium transition-all duration-200 hover:translate-x-1 ${
+        className={`group flex w-full items-center gap-2.5 rounded-md border-l-4 px-3 py-2.5 text-left text-sm font-medium transition-colors duration-200 ${
           active
             ? 'border-gold-500 bg-indigo-50 text-indigo-800'
             : 'border-transparent text-slate-700 hover:bg-slate-100 hover:text-indigo-800'
         }`}
       >
-        {item.icon}
+        <span className="transition-transform duration-200 ease-out group-hover:translate-x-0.5 group-hover:scale-110">{item.icon}</span>
         <span className="truncate">{item.id === 'weekly' && effectiveRole === 'student' ? 'ตารางเรียน' : item.label}</span>
         {item.id === (isManager ? 'approvals' : 'weekly') && pending > 0 && (
           <span className="ml-auto rounded-full bg-gold-500 px-1.5 text-[11px] font-bold text-indigo-950" aria-label={`${pending} คำขอรอดำเนินการ`}>

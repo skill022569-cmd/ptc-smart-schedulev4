@@ -106,9 +106,9 @@
   .anim-stagger > *:nth-child(3) { animation-delay: 120ms; }
   .anim-stagger > *:nth-child(4) { animation-delay: 180ms; }
   .anim-stagger > *:nth-child(n + 5) { animation-delay: 240ms; }
-  /* Class cards lift slightly under the pointer. */
-  .lift { transition: transform 0.15s ease-out, box-shadow 0.15s ease-out; }
-  .lift:hover { transform: translateY(-2px); box-shadow: 0 6px 14px -6px rgb(92 15 18 / 0.35); }
+  /* Class cards: depth on hover without moving under the pointer. */
+  .lift { transition: box-shadow 0.15s ease-out, filter 0.15s ease-out; }
+  .lift:hover { box-shadow: 0 6px 14px -6px rgb(92 15 18 / 0.35); filter: brightness(1.02); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -120,5 +120,32 @@
     animation-delay: 0ms !important;
     transition-duration: 0.01ms !important;
   }
-  .lift:hover { transform: none; }
+}
+
+/* A moved class glides to its new cell (View Transitions); the rest of the page stays put. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+}
+::view-transition-group(*) {
+  animation-duration: 360ms;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+/* Browser surfaces in the college palette. */
+::selection {
+  background: var(--color-gold-300);
+  color: var(--color-indigo-950);
+}
+html {
+  accent-color: var(--color-indigo-700);
+  scrollbar-color: var(--color-indigo-300) transparent;
+  scrollbar-width: thin;
 }

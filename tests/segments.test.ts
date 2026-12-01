@@ -38,13 +38,31 @@ describe('Split / join a class block into whole periods', () => {
     expect(evaluateSchedule(back).hardCount).toBe(evaluateSchedule(ctx).hardCount);
   });
 
-  it('refuses sizes that do not add up and joins of pieces that are not back to back', () => {
+  it('refuses sizes that do not add up, and rejoins pieces that were moved apart', () => {
     expect(() => planSplit(ctx, 'v-seg', block.id, [1, 1])).toThrow();
     expect(() => planSplit(ctx, 'v-seg', block.id, [block.duration])).toThrow();
     const plan = planSplit(ctx, 'v-seg', block.id, [1, block.duration - 1]);
     const after = withPlan(ctx, plan);
     const [first, second] = plan.addItems;
     const moved = { ...after, items: after.items.map((i) => (i.id === second!.id ? { ...i, dayOfWeek: (i.dayOfWeek! % 5) + 1 } : i)) };
-    expect(() => planJoin(moved, 'v-seg', first!.id)).toThrow(/ต่อกันทันที/);
+    const join = planJoin(moved, 'v-seg', first!.id);
+    expect(join.addItems[0]!.duration).toBe(block.duration);
+    expect(evaluateSchedule(withPlan(moved, join)).hardCount).toBeLessThanOrEqual(evaluateSchedule(moved).hardCount);
+  });
+
+  it('carries a weekly move of the block over to every piece', () => {
+    const ex = {
+      id: 'ex1', versionId: 'v-seg', issueId: null, itemId: block.id, exceptionDate: '2030-01-07', action: 'makeup' as const,
+      substituteStaffId: null, newRoomId: null, makeupDate: '2030-01-12', makeupPeriod: 2,
+    };
+    const plan = planSplit(ctx, 'v-seg', block.id, [1, block.duration - 1], [ex]);
+    expect(plan.dropExceptionIds).toEqual(['ex1']);
+    expect(plan.addExceptions.map((e) => [e.itemId, e.exceptionDate, e.makeupDate, e.makeupPeriod])).toEqual([
+      [plan.addItems[0]!.id, '2030-01-07', '2030-01-12', 2],
+      [plan.addItems[1]!.id, '2030-01-07', '2030-01-12', 3],
+    ]);
+    // Joining back merges the two lined-up moves into one again.
+    const join = planJoin(withPlan(ctx, plan), 'v-seg', plan.addItems[0]!.id, plan.addExceptions, '2030-01-01');
+    expect(join.addExceptions.map((e) => [e.exceptionDate, e.makeupPeriod])).toEqual([['2030-01-07', 2]]);
   });
 });

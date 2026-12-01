@@ -15,6 +15,7 @@ import {
   type IssueReport,
   type ScenarioDataset,
   type ScheduleEvaluationContext,
+  type ScheduleException,
   type ScheduleVersion,
   type SchedulingAlgorithm,
   type SchedulingRun,
@@ -58,7 +59,7 @@ import {
   loadContextFromDb,
   type LoadedWorkspace,
 } from '../services/schedule-loader.service';
-import { applySegmentPlan, planJoin, planSplit, withPlan, type SegmentPlan } from '../services/segments.service';
+import { applySegmentPlan, loadExceptionsFor, planJoin, planSplit, withPlan, type SegmentPlan } from '../services/segments.service';
 import { ensureLoginAccounts, RETIRED_USERNAMES } from '../services/accounts.service';
 import { SCENARIOS_CATALOG_25 } from '../data/scenarios-catalog';
 
@@ -592,22 +593,25 @@ export function createApiRouter(): Router {
   });
 
   // Split a class block into whole-period pieces ({ sizes: [1, 2] }) or join it with the next piece.
-  const segmentRoute = (make: (ctx: LoadedWorkspace['ctx'], versionId: string, itemId: string, body: unknown) => SegmentPlan) =>
+  const segmentRoute = (
+    make: (ctx: LoadedWorkspace['ctx'], versionId: string, itemId: string, body: unknown, exceptions: ScheduleException[]) => SegmentPlan,
+  ) =>
     async (req: Request, res: Response) => {
       if (!['admin', 'scheduler'].includes(req.user?.role ?? '')) return void res.status(403).json({ error: 'เฉพาะผู้ดูแลระบบหรือฝ่ายวิชาการเท่านั้น' });
       const versionId = strParam(req.params.versionId);
       const itemId = strParam(req.params.itemId);
       try {
         const ws = await loadContextFromDb({ versionId, profileName: String(req.body?.profileName ?? 'competition') });
-        const plan = make(ws.ctx, versionId, itemId, req.body);
-        // Weekly moves/cancellations and pending requests point at these item ids; splitting would orphan them.
-        const [ex] = await pool.query<RowDataPacket[]>('SELECT COUNT(*) AS n FROM schedule_exceptions WHERE item_id IN (?)', [plan.removeIds]);
+        // Weekly changes of this subject carry over to the new pieces / joined block inside the plan.
+        const offeringId = ws.ctx.items.find((i) => i.id === itemId)?.offeringId;
+        const exceptions = await loadExceptionsFor(ws.ctx.items.filter((i) => i.offeringId === offeringId).map((i) => i.id));
+        const plan = make(ws.ctx, versionId, itemId, req.body, exceptions);
+        // A pending teacher request points at these item ids; it must be decided first.
         const [reqs] = await pool
           .query<RowDataPacket[]>("SELECT payload FROM change_requests WHERE status LIKE 'pending%'")
           .catch(() => [[] as RowDataPacket[]] as const);
-        const pending = reqs.some((r) => plan.removeIds.some((id) => JSON.stringify(r.payload).includes(id)));
-        if (Number(ex[0]?.n ?? 0) > 0 || pending) {
-          throw new Error('คาบนี้มีการย้าย งดสอน หรือคำขอรายสัปดาห์ค้างอยู่ — คืนตามตารางหลักหรือตัดสินคำขอก่อน');
+        if (reqs.some((r) => plan.removeIds.some((id) => JSON.stringify(r.payload).includes(id)))) {
+          throw new Error('มีคำขอของครูเกี่ยวกับคาบนี้รออนุมัติอยู่ — ตัดสินคำขอที่เมนู "อนุมัติการลา & ย้ายคาบ" ก่อน');
         }
         const before = evaluateSchedule(ws.ctx, { includePassedExplanations: false }).hardCount;
         const after = evaluateSchedule(withPlan(ws.ctx, plan), { includePassedExplanations: false }).hardCount;
@@ -620,13 +624,13 @@ export function createApiRouter(): Router {
     };
   router.post(
     '/schedule/:versionId/items/:itemId/split',
-    segmentRoute((ctx, versionId, itemId, body) => {
+    segmentRoute((ctx, versionId, itemId, body, exceptions) => {
       const parsed = z.object({ sizes: z.array(z.number().int().min(1).max(12)).min(2).max(12) }).safeParse(body);
       if (!parsed.success) throw new Error('รูปแบบการแบ่งคาบไม่ถูกต้อง');
-      return planSplit(ctx, versionId, itemId, parsed.data.sizes);
+      return planSplit(ctx, versionId, itemId, parsed.data.sizes, exceptions);
     }),
   );
-  router.post('/schedule/:versionId/items/:itemId/join', segmentRoute((ctx, versionId, itemId) => planJoin(ctx, versionId, itemId)));
+  router.post('/schedule/:versionId/items/:itemId/join', segmentRoute((ctx, versionId, itemId, _body, exceptions) => planJoin(ctx, versionId, itemId, exceptions)));
 
   router.post('/schedule/:versionId/items/:itemId/fix-options', async (req: Request, res: Response) => {
     const versionId = strParam(req.params.versionId);
