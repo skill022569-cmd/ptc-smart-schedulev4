@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Activity, AlertTriangle, CheckCircle2, Layers, Play, RefreshCw, Users } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Layers, Play, RefreshCw, Users } from 'lucide-react';
 import { CountUp } from '../components/CountUp';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { api } from '../lib/api';
@@ -83,7 +83,7 @@ export function DashboardPage({ profile }: Props) {
 
       {error && <div className="anim-alert rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
 
-      <div className="anim-stagger grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="anim-stagger grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
           <div className="flex items-center justify-between">
             <span className="text-sm text-slate-500">Hard Violations</span>
@@ -120,15 +120,6 @@ export function DashboardPage({ profile }: Props) {
           <div className="mt-1 text-xs text-slate-500">
             อัตราการใช้ห้อง {Math.round((data?.report.multiObjective.roomUtilization ?? 0) * 100)}%
           </div>
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-sm text-slate-500">Fitness Score</span>
-            <Activity className="h-5 w-5 text-violet-600" />
-          </div>
-          <div className="mt-2 text-3xl font-bold text-slate-900"><CountUp value={data?.report.fitness ?? 0} decimals={4} /></div>
-          <div className="mt-1 text-xs text-slate-500">Soft Penalty: {data?.report.totalPenalty ?? 0}</div>
         </div>
       </div>
 
