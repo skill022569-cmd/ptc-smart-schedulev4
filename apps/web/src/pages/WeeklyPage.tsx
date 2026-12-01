@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowRightLeft, BookOpen, CalendarClock, Check, ChevronLeft, ChevronRight, DoorOpen, Inbox, Link2, Lock, MoveRight, Plus, RotateCcw, Scissors, Send, Trash2, Unlock, X, XCircle } from 'lucide-react';
+import { ArrowRightLeft, BookOpen, CalendarClock, Check, ChevronLeft, ChevronRight, DoorOpen, Inbox, Link2, Lock, MoveRight, Plus, RotateCcw, Scissors, Send, Trash2, Unlock, X, XCircle, Eraser } from 'lucide-react';
 import {
   DAY_NAMES_TH,
   addDays,
@@ -171,7 +171,7 @@ export function WeeklyPage({
     if (!d.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return update();
     d.startViewTransition(() => flushSync(update));
   };
-  const localSet = (o: Occurrence, to: { date: string; period: number } | null, roomId: string | null = null) =>
+  const localSet = (o: Occurrence, to: { date: string; period: number } | null, roomId: string | null = null, removed = false) =>
     setExceptions((xs) => [
       ...xs.filter((e) => !(e.itemId === o.item.id && e.exceptionDate === o.originalDate)),
       {
@@ -180,7 +180,7 @@ export function WeeklyPage({
         issueId: null,
         itemId: o.item.id,
         exceptionDate: o.originalDate,
-        action: to ? (roomId && to.date === o.originalDate && to.period === o.item.startPeriod ? 'room_change' : 'makeup') : 'cancel',
+        action: removed ? 'removed' : to ? (roomId && to.date === o.originalDate && to.period === o.item.startPeriod ? 'room_change' : 'makeup') : 'cancel',
         substituteStaffId: null,
         newRoomId: to ? roomId : null,
         makeupDate: to?.date ?? null,
@@ -233,6 +233,13 @@ export function WeeklyPage({
     void run(`งดสอน ${subjectOf(o)?.subjectCode ?? ''} ${slotText(o.date, o.period)} → บันทึกเป็นคาบค้างสอน`, () =>
       api.setDatedSlot(o.item.id, o.originalDate, null),
     );
+  };
+  /** Delete this one class for this week only: struck through in its cell, nothing owed. */
+  const removeOne = (o: Occurrence) => {
+    const what = `${subjectOf(o)?.subjectCode ?? ''} ${slotText(o.date, o.period)}`;
+    if (!isAdmin) return ask(`ลบคาบ ${what} (เฉพาะสัปดาห์นี้) `, { kind: 'remove_week', itemId: o.item.id, date: o.originalDate });
+    glide(() => localSet(o, null, null, true));
+    void run(`ลบคาบ ${what} แล้ว (เฉพาะสัปดาห์นี้ — กด "คืนตามตารางหลัก" เพื่อเอากลับ)`, () => api.removeDated(o.item.id, o.originalDate));
   };
   const restore = (o: Occurrence) => {
     glide(() => setExceptions((xs) => xs.filter((e) => !(e.itemId === o.item.id && e.exceptionDate === o.originalDate))));
@@ -627,7 +634,7 @@ export function WeeklyPage({
                                   setPlacingId(null);
                                   setSelectedId(o.id);
                                 }}
-                                title={o.date ? `ย้ายไป ${slotText(o.date, o.period)}` : 'งดสอน — รอสอนชดเชย'}
+                                title={o.date ? `ย้ายไป ${slotText(o.date, o.period)}` : o.kind === 'removed' ? 'ลบคาบนี้ในสัปดาห์นี้' : 'งดสอน — รอสอนชดเชย'}
                                 className={`anim-fade flex min-h-12 flex-1 flex-col items-center justify-center rounded-md border border-dashed px-2 py-1 text-center text-[11px] leading-snug transition ${
                                   o.id === selectedId ? 'border-indigo-500 bg-indigo-50/60' : 'border-slate-300 bg-slate-50/80 hover:bg-slate-100'
                                 }`}
@@ -635,8 +642,8 @@ export function WeeklyPage({
                                 <span className="font-semibold text-slate-400 line-through decoration-rose-500/80 decoration-2">
                                   {subjectOf(o)?.subjectCode} {subjectOf(o)?.subjectName}
                                 </span>
-                                <span className={`mt-0.5 rounded px-1.5 text-[10px] font-semibold ${o.date ? 'bg-sky-50 text-sky-700' : 'bg-rose-50 text-rose-600'}`}>
-                                  {o.date ? `ย้ายไป ${slotText(o.date, o.period)}` : 'งดสอน · รอสอนชดเชย'}
+                                <span className={`mt-0.5 rounded px-1.5 text-[10px] font-semibold ${o.date ? 'bg-sky-50 text-sky-700' : o.kind === 'removed' ? 'bg-slate-200 text-slate-600' : 'bg-rose-50 text-rose-600'}`}>
+                                  {o.date ? `ย้ายไป ${slotText(o.date, o.period)}` : o.kind === 'removed' ? 'ลบคาบแล้ว (สัปดาห์นี้)' : 'งดสอน · รอสอนชดเชย'}
                                 </span>
                               </button>
                             ))}
@@ -773,7 +780,7 @@ export function WeeklyPage({
                         <RotateCcw className="h-3.5 w-3.5" /> คืนตามตารางหลัก
                       </button>
                     )}
-                    {!selected.item.isLocked && (
+                    {!selected.item.isLocked && selected.date && (
                       <button type="button" onClick={() => cancel(selected)} className="inline-flex items-center gap-1 rounded-md border border-rose-300 px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50">
                         <XCircle className="h-3.5 w-3.5" /> {isAdmin ? 'งดสอน (ครูไม่ว่าง) → คาบค้าง' : 'ของดสอน (ครูไม่ว่าง)'}
                       </button>
@@ -784,6 +791,11 @@ export function WeeklyPage({
                     {isAdmin && !selected.item.id.startsWith('tmp:') && (
                       <button type="button" onClick={() => toggleLock(selected.item)} className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium hover:bg-slate-50">
                         {selected.item.isLocked ? <Unlock className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />} {selected.item.isLocked ? 'ปลดล็อก' : 'ล็อกคาบ'}
+                      </button>
+                    )}
+                    {!selected.item.isLocked && selected.date && (
+                      <button type="button" onClick={() => removeOne(selected)} className="inline-flex items-center gap-1 rounded-md border border-rose-300 px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50">
+                        <Eraser className="h-3.5 w-3.5" /> {isAdmin ? 'ลบคาบ (สัปดาห์นี้)' : 'ขอลบคาบ (สัปดาห์นี้)'}
                       </button>
                     )}
                     {!selected.item.id.startsWith('tmp:') && (
@@ -1092,7 +1104,7 @@ export function WeeklyPage({
               <ul className="mt-2 space-y-1 text-xs text-slate-600">
                 {awayHere.map((o) => (
                   <li key={o.id} className="rounded bg-slate-50 px-2 py-1">
-                    {subjectOf(o)?.subjectCode} ({DAY_SHORT[dayOfWeekOf(o.originalDate)]} คาบ {o.item.startPeriod}) → {o.date ? slotText(o.date, o.period) : 'งดสอน (ค้างสอน)'}
+                    {subjectOf(o)?.subjectCode} ({DAY_SHORT[dayOfWeekOf(o.originalDate)]} คาบ {o.item.startPeriod}) → {o.date ? slotText(o.date, o.period) : o.kind === 'removed' ? 'ลบคาบ (ไม่ต้องชดเชย)' : 'งดสอน (ค้างสอน)'}
                   </li>
                 ))}
               </ul>

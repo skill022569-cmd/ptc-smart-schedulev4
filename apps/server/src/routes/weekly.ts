@@ -43,6 +43,14 @@ const ensureTables = () =>
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
       decided_at TIMESTAMP NULL
     ) DEFAULT CHARSET=utf8mb4`),
+    // Older databases: allow the 'removed' action (one class deleted for one week).
+    pool
+      .query<RowDataPacket[]>("SELECT COLUMN_TYPE AS t FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'schedule_exceptions' AND COLUMN_NAME = 'action'")
+      .then(([rows]) =>
+        rows[0] && !String(rows[0].t).includes('removed')
+          ? pool.query("ALTER TABLE schedule_exceptions MODIFY COLUMN action ENUM('substitute','room_change','makeup','cancel','removed') NOT NULL")
+          : null,
+      ),
     pool.query(`CREATE TABLE IF NOT EXISTS lesson_plans (
       subject_code VARCHAR(30) NOT NULL,
       week_no INT NOT NULL,
@@ -77,6 +85,7 @@ async function putException(
   slot: { date: string; period: number } | null,
   roomId: string | null = null,
   masterPeriod: number | null = null,
+  remove = false,
 ) {
   // Same date & period with another room = a room change for that day only.
   const roomOnly = !!slot && !!roomId && slot.date === date && slot.period === masterPeriod;
@@ -89,7 +98,7 @@ async function putException(
     issueId: null,
     itemId,
     exceptionDate: date,
-    action: roomOnly ? 'room_change' : slot ? 'makeup' : 'cancel',
+    action: remove ? 'removed' : roomOnly ? 'room_change' : slot ? 'makeup' : 'cancel',
     substituteStaffId: null,
     newRoomId: slot ? roomId : null,
     makeupDate: roomOnly ? null : (slot?.date ?? null),
@@ -116,6 +125,7 @@ async function applyDatedMove(
   to: { date: string; period: number } | null,
   roomId: string | null = null,
   dryRun = false,
+  remove = false,
 ) {
   const occ = occurrenceOf(s, itemId, date);
   if (!occ) throw new Error('ไม่พบคาบเรียนนี้ในวันที่ระบุ');
@@ -125,7 +135,7 @@ async function applyDatedMove(
     const problem = datedPlacementProblem(s.ctx, others, occ, to.date, to.period, roomId);
     if (problem) throw new Error(problem);
   }
-  if (!dryRun) await db.transaction((tx) => putException(tx, s.versionId, itemId, date, to, roomId, occ.item.startPeriod));
+  if (!dryRun) await db.transaction((tx) => putException(tx, s.versionId, itemId, date, remove ? null : to, roomId, occ.item.startPeriod, remove));
 }
 
 /** Apply a same-week swap of two dated classes after checking both sides are free. */
@@ -196,6 +206,8 @@ export function registerWeeklyRoutes(router: Router, strParam: (v: string | stri
         date: ISO,
         to: z.object({ date: ISO, period: z.number().int().min(1).max(12) }).nullable(),
         roomId: z.string().min(1).nullable().optional(),
+        /** Delete this one class for this week (struck through, nothing owed). */
+        remove: z.boolean().optional(),
       })
       .safeParse(req.body);
     if (!parsed.success) {
@@ -203,9 +215,10 @@ export function registerWeeklyRoutes(router: Router, strParam: (v: string | stri
       return;
     }
     if (!isManager(req)) return void deny(res, MANAGER_ONLY);
-    const { itemId, date, to, roomId } = parsed.data;
+    const { itemId, date, to, roomId, remove } = parsed.data;
     try {
-      await applyDatedMove(await loadWeekState(), itemId, date, to, roomId ?? null);
+      await ensureTables();
+      await applyDatedMove(await loadWeekState(), itemId, date, remove ? null : to, roomId ?? null, false, !!remove);
       res.json({ ok: true });
     } catch (e) {
       fail(res, e);
@@ -282,6 +295,7 @@ export function registerWeeklyRoutes(router: Router, strParam: (v: string | stri
     .discriminatedUnion('kind', [
       z.object({ kind: z.literal('move_week'), itemId: z.string().min(1), date: ISO, to: To, roomId: z.string().min(1).nullable().optional() }),
       z.object({ kind: z.literal('cancel_week'), itemId: z.string().min(1), date: ISO }),
+      z.object({ kind: z.literal('remove_week'), itemId: z.string().min(1), date: ISO }),
       z.object({ kind: z.literal('swap_week'), a: Dated, b: Dated }),
       z.object({
         kind: z.literal('move_permanent'),
@@ -308,6 +322,7 @@ export function registerWeeklyRoutes(router: Router, strParam: (v: string | stri
   const applyRequest = (s: State, kind: string, p: Payload, dryRun: boolean, actorId: string | null = null) => {
     if (kind === 'move_week') return applyDatedMove(s, p.itemId!, p.date!, p.to!, p.roomId ?? null, dryRun);
     if (kind === 'cancel_week') return applyDatedMove(s, p.itemId!, p.date!, null, null, dryRun);
+    if (kind === 'remove_week') return applyDatedMove(s, p.itemId!, p.date!, null, null, dryRun, true);
     if (kind === 'swap_week') return applySwap(s, p.a!, p.b!, dryRun);
     if (kind === 'delete_offering') return deleteOffering(p.offeringId!, actorId, dryRun);
     return applyPermanentMove(s, p.itemId!, p.day!, p.period!, p.roomId ?? null, dryRun); // invalidates the cache itself

@@ -88,7 +88,7 @@ export const setDemoStaff = (code: string) => localStorage.setItem(DEMO_STAFF_KE
 export type Dated = { itemId: string; date: string };
 export interface ChangeRequest {
   id: string;
-  kind: 'move_week' | 'cancel_week' | 'swap_week' | 'move_permanent' | 'delete_offering';
+  kind: 'move_week' | 'cancel_week' | 'remove_week' | 'swap_week' | 'move_permanent' | 'delete_offering';
   status: 'pending_peer' | 'pending_admin' | 'approved' | 'rejected';
   payload: {
     offeringId?: string;
@@ -112,6 +112,7 @@ export interface ChangeRequest {
 export type RequestChange =
   | { kind: 'move_week'; itemId: string; date: string; to: { date: string; period: number }; roomId?: string | null }
   | { kind: 'cancel_week'; itemId: string; date: string }
+  | { kind: 'remove_week'; itemId: string; date: string }
   | { kind: 'swap_week'; a: Dated; b: Dated }
   | { kind: 'move_permanent'; itemId: string; day: number; period: number; roomId?: string | null }
   | { kind: 'delete_offering'; offeringId: string };
@@ -513,6 +514,9 @@ export const api = {
   weeklyData: () => rawRequest<WeeklyData>('/api/weekly/data'),
   setDatedSlot: (itemId: string, date: string, to: { date: string; period: number } | null, roomId?: string | null) =>
     mutateRequest<{ ok: true }>('/api/weekly/exceptions', { method: 'POST', body: JSON.stringify({ itemId, date, to, roomId }) }, true),
+  /** Delete one dated class for its week only (shown struck through; nothing owed). */
+  removeDated: (itemId: string, date: string) =>
+    mutateRequest<{ ok: true }>('/api/weekly/exceptions', { method: 'POST', body: JSON.stringify({ itemId, date, to: null, remove: true }) }, true),
   addRoom: (roomCode: string, capacity: number, shared: boolean) =>
     mutateRequest<{ ok: true; id: string }>('/api/rooms', { method: 'POST', body: JSON.stringify({ roomCode, capacity, shared }) }),
   restoreDated: (itemId: string, date: string) =>

@@ -61,6 +61,15 @@ describe('dated weekly timetable (master + exceptions)', () => {
     expect(owedOccurrences(ctx.items, ctx.itemTeachers, [ex({ makeupDate: SAT, makeupPeriod: 1 })])).toEqual([]);
   });
 
+  it('a class deleted for one week is struck through there, owes nothing, and is back the next week', () => {
+    const removed = ex({ action: 'removed' });
+    const occ = weekOccurrences(ctx.items, ctx.itemTeachers, [removed], MON).find((o) => o.item.id === item.id)!;
+    expect([occ.kind, occ.date]).toEqual(['removed', null]);
+    expect(owedOccurrences(ctx.items, ctx.itemTeachers, [removed])).toEqual([]);
+    const next = weekOccurrences(ctx.items, ctx.itemTeachers, [removed], addDays(MON, 7)).find((o) => o.item.id === item.id)!;
+    expect(next.kind).toBe('regular');
+  });
+
   it('can be made up on Saturday when that slot is free, and shows there', () => {
     const owed = owedOccurrences(ctx.items, ctx.itemTeachers, [ex({})])[0]!;
     expect(datedPlacementProblem(ctx, [ex({})], owed, SAT, 1)).toBeUndefined();

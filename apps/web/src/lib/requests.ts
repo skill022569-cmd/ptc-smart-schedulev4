@@ -38,6 +38,7 @@ export function describeRequest(ctx: ScheduleWorkspacePayload['context'], r: Cha
   if (r.kind === 'swap_week') return `สลับ ${occOf(r.payload.a)} ⇄ ${occOf(r.payload.b)}`;
   const dated = r.payload.itemId && r.payload.date ? { itemId: r.payload.itemId, date: r.payload.date } : undefined;
   if (r.kind === 'cancel_week') return `งดสอน ${occOf(dated)}`;
+  if (r.kind === 'remove_week') return `ลบคาบ ${occOf(dated)} (เฉพาะสัปดาห์นั้น)`;
   if (r.kind === 'move_week') return `ย้าย ${occOf(dated)} → ${slotText(r.payload.to?.date ?? null, r.payload.to?.period ?? null)}${inRoom}`;
   const s = subjectOfItem(r.payload.itemId);
   return `ย้ายถาวร ${s?.subjectCode ?? ''} ${s?.subjectName ?? ''} → ${DAY_NAMES_TH[r.payload.day ?? 1]} คาบ ${r.payload.period}${inRoom}`;

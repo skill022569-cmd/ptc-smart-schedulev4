@@ -9,7 +9,8 @@
 import type { ScheduleException, ScheduleItem, ScheduleItemTeacher } from './types';
 import { placementProblem, type RescheduleContext } from './reschedule';
 
-export type OccurrenceKind = 'regular' | 'moved' | 'makeup' | 'away';
+/** away = cancelled and owed a makeup; removed = deleted for that week only (nothing owed). */
+export type OccurrenceKind = 'regular' | 'moved' | 'makeup' | 'away' | 'removed';
 /** A dated change: move to `to` (null = cancel) and/or use another room (`roomId`). */
 export interface DatedChange {
   to: { date: string; period: number } | null;
@@ -78,6 +79,7 @@ export function weekOccurrences(
       // room_change, or a move/makeup that also switched room (another classroom / the dome)
       roomId: ex?.newRoomId ?? item.roomId,
     };
+    if (ex?.action === 'removed') return { ...base, date: null, period: null, kind: 'removed' };
     if (ex && (ex.action === 'makeup' || ex.action === 'cancel')) {
       const slot = makeupSlotOf(ex);
       if (slot) {

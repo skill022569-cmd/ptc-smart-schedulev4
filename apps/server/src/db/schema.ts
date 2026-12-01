@@ -448,7 +448,7 @@ export const scheduleExceptions = mysqlTable('schedule_exceptions', {
   issueId: uuid('issue_id'),
   itemId: uuid('item_id').notNull(),
   exceptionDate: dateStr('exception_date').notNull(),
-  action: mysqlEnum('action', ['substitute', 'room_change', 'makeup', 'cancel']).notNull(),
+  action: mysqlEnum('action', ['substitute', 'room_change', 'makeup', 'cancel', 'removed']).notNull(),
   substituteStaffId: uuid('substitute_staff_id'),
   newRoomId: uuid('new_room_id'),
   makeupDate: dateStr('makeup_date'),

@@ -21,7 +21,8 @@ import {
   type Term,
   type TimeSlot,
 } from '@ptc/shared';
-import { db } from '../db/client';
+import type { RowDataPacket } from 'mysql2/promise';
+import { db, pool } from '../db/client';
 import {
   buildings,
   challengeRules,
@@ -95,12 +96,52 @@ const evaluationCache = new Map<
 /** Contexts built by `loadContextFromDb` → the version + epoch they were loaded at. */
 const loadedCtxMeta = new WeakMap<ScheduleEvaluationContext, { versionId: string | null; epoch: number }>();
 
-/** Drop every cached workspace snapshot / evaluation. Call after any DB mutation. */
-export function invalidateWorkspaceCache(): void {
+function clearLocalCache(): void {
   cacheEpoch += 1;
   snapshotCache.clear();
   snapshotInFlight.clear();
   evaluationCache.clear();
+}
+
+/*
+ * Several server instances run at once (Vercel), each with its own cache. A change made on one must not
+ * leave another serving the old timetable (e.g. a class split here, then moved there: "class not found").
+ * So every change bumps a counter in the database before its response is sent (`cacheStampWritten`),
+ * and every load compares that counter with the one its cache was built from.
+ */
+let stampTable: Promise<unknown> | null = null;
+const ensureStampTable = () =>
+  (stampTable ??= pool
+    .query('CREATE TABLE IF NOT EXISTS app_cache_stamp (id INT NOT NULL PRIMARY KEY, stamp BIGINT NOT NULL)')
+    .then(() => pool.query('INSERT IGNORE INTO app_cache_stamp (id, stamp) VALUES (1, 0)'))
+    .catch((e) => {
+      stampTable = null;
+      throw e;
+    }));
+let knownStamp: number | null = null;
+let stampWrite: Promise<void> = Promise.resolve();
+
+/** Resolves once the last change's counter bump is in the database (never rejects). */
+export const cacheStampWritten = (): Promise<void> => stampWrite;
+
+async function syncCacheStamp(): Promise<void> {
+  await ensureStampTable();
+  const [rows] = await pool.query<RowDataPacket[]>('SELECT stamp FROM app_cache_stamp WHERE id = 1');
+  const stamp = Number(rows[0]?.stamp ?? 0);
+  if (knownStamp !== null && stamp !== knownStamp) clearLocalCache(); // changed by another instance
+  knownStamp = stamp;
+}
+
+/** Drop every cached workspace snapshot / evaluation, here and on every other instance. Call after any DB mutation. */
+export function invalidateWorkspaceCache(): void {
+  clearLocalCache();
+  if (process.env.NODE_ENV === 'test') return; // unit tests have no shared database to tell
+  stampWrite = ensureStampTable()
+    .then(() => pool.query('UPDATE app_cache_stamp SET stamp = stamp + 1 WHERE id = 1'))
+    .then(
+      () => undefined,
+      (e) => console.error('[cache stamp]', e),
+    );
 }
 
 /**
@@ -139,6 +180,7 @@ export function evaluateWorkspaceCached(
 
 async function getBaseSnapshot(versionId: string | undefined): Promise<BaseSnapshot> {
   const key = versionId ?? '__latest__';
+  if (process.env.NODE_ENV !== 'test') await syncCacheStamp();
   const now = Date.now();
   const cached = snapshotCache.get(key);
   if (cached && cached.expiresAt > now) return cached.snapshot;
