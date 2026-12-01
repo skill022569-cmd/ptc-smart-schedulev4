@@ -327,9 +327,13 @@ export interface NewSubject {
 }
 
 /** Save a file from an authenticated GET (exports need the login token, so a plain link would get 401). */
-async function downloadFile(url: string, fallbackName: string): Promise<void> {
+async function downloadFile(url: string, fallbackName: string, body?: unknown): Promise<void> {
   const token = getStoredToken();
-  const res = await fetch(url, { headers: { 'x-demo-role': getDemoRole(), ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
+  const res = await fetch(url, {
+    method: body === undefined ? 'GET' : 'POST',
+    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: { 'Content-Type': 'application/json', 'x-demo-role': getDemoRole(), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+  });
   if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error || `HTTP ${res.status}`);
   const name = /filename\*?=(?:UTF-8'')?"?([^";]+)/i.exec(res.headers.get('content-disposition') ?? '')?.[1];
   const a = document.createElement('a');
@@ -466,6 +470,11 @@ export const api = {
       people: { students: string; academic: string };
       defaultMapping: Record<string, Record<string, string[]>>;
     }>(`/api/import/templates?set=${set}`),
+  /** The loaded 7 files as one .xlsx (one sheet per file). */
+  exportImportExcel: (files: Record<string, string>) => downloadFile('/api/import/excel/export', 'ptc-import-7-files.xlsx', { files }),
+  /** An .xlsx (base64) → the 7 files as CSV text. */
+  importExcel: (data: string) =>
+    mutateRequest<{ files: Record<string, string>; ignored: string[] }>('/api/import/excel/import', { method: 'POST', body: JSON.stringify({ data }) }, true),
   importPreview: (files: Record<string, string>, mapping?: Record<string, Record<string, string[]>>) =>
     mutateRequest<{ validation: Dataset7ValidationResult }>(
       '/api/import/preview',

@@ -51,6 +51,7 @@ import { exportTimetableExcel } from '../services/export/excel';
 import { exportTimetablePdf } from '../services/export/pdf';
 import type { ExportViewMode } from '../services/export/shared';
 import { DEFAULT_COLUMN_MAPPING, parseDataset7, validateDataset7 } from '../services/import';
+import { dataset7ToXlsx, xlsxToDataset7 } from '../services/import/excel';
 import { saveScheduleVersionAtomic, updateScheduleItemsAtomic } from '../services/occupancy.service';
 import { getItemHistory, getStaffProfile, saveStaffProfile } from '../services/staff-profile.service';
 import { registerWeeklyRoutes } from './weekly';
@@ -293,7 +294,7 @@ export function createApiRouter(): Router {
   const managers = requireRole('admin', 'scheduler');
   router.get('/import/templates', adminOnly);
   router.post(
-    ['/runs', '/benchmark', '/scenarios/:code/load', '/import/preview', '/import/commit', '/versions/:id/publish', '/challenge/rules', '/challenge/evaluate', '/challenge/apply'],
+    ['/runs', '/benchmark', '/scenarios/:code/load', '/import/preview', '/import/commit', '/import/excel/export', '/import/excel/import', '/versions/:id/publish', '/challenge/rules', '/challenge/evaluate', '/challenge/apply'],
     adminOnly,
   );
   router.delete('/challenge/rules/:id', adminOnly);
@@ -444,6 +445,29 @@ export function createApiRouter(): Router {
       people: { students, academic: SAMPLE_ACADEMIC },
       defaultMapping: DEFAULT_COLUMN_MAPPING,
     });
+  });
+
+  // The 7 files as one Excel workbook (one sheet each) and back.
+  router.post('/import/excel/export', async (req: Request, res: Response) => {
+    const parsed = z.object({ files: z.record(z.string(), z.string()) }).safeParse(req.body);
+    if (!parsed.success) return void res.status(400).json({ error: 'ข้อมูลไม่ถูกต้อง' });
+    try {
+      const buf = await dataset7ToXlsx(parsed.data.files);
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', 'attachment; filename="ptc-import-7-files.xlsx"');
+      res.send(buf);
+    } catch (e) {
+      res.status(400).json({ error: e instanceof Error ? e.message : String(e) });
+    }
+  });
+  router.post('/import/excel/import', async (req: Request, res: Response) => {
+    const parsed = z.object({ data: z.string().min(1).max(14_000_000) }).safeParse(req.body);
+    if (!parsed.success) return void res.status(400).json({ error: 'ไฟล์ใหญ่เกินไปหรือไม่ถูกต้อง' });
+    try {
+      res.json(await xlsxToDataset7(Buffer.from(parsed.data.data, 'base64')));
+    } catch (e) {
+      res.status(400).json({ error: e instanceof Error ? e.message : String(e) });
+    }
   });
 
   router.post('/import/preview', (req: Request, res: Response) => {

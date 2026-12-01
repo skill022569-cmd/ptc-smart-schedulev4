@@ -48,6 +48,34 @@ export function ImportPage({ onCommitted }: { onCommitted: () => void }) {
     }
   };
 
+  /** One Excel workbook with a sheet per file replaces what is loaded, then is checked straight away. */
+  const importExcel = async (file: File | undefined) => {
+    if (!file) return;
+    setError('');
+    setStatus(`กำลังอ่าน ${file.name}...`);
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      const res = await api.importExcel(btoa(bin));
+      setFiles(res.files);
+      const prev = await api.importPreview(res.files);
+      setValidation(prev.validation);
+      const found = Object.keys(res.files).length;
+      setStatus(`อ่าน ${file.name} แล้ว ได้ข้อมูล ${found}/7 ชุด${res.ignored.length ? ` (ข้ามชีต: ${res.ignored.join(', ')})` : ''} — ตรวจผลด้านล่างก่อนกดนำเข้า`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setStatus('');
+    }
+  };
+  const loadedCount = FILE_KEYS.filter((k) => files[`${k}.csv`] ?? files[k]).length;
+  const exportExcel = () => {
+    setError('');
+    void api.exportImportExcel(Object.fromEntries(FILE_KEYS.flatMap((k) => (files[`${k}.csv`] ?? files[k] ? [[k, files[`${k}.csv`] ?? files[k]!]] : [])))).catch((e) =>
+      setError(e instanceof Error ? e.message : String(e)),
+    );
+  };
+
   const handleFileUpload = async (key: string, file: File | undefined) => {
     if (!file) return;
     const text = await file.text();
@@ -88,7 +116,7 @@ export function ImportPage({ onCommitted }: { onCommitted: () => void }) {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">นำเข้าข้อมูลครู ห้อง วิชา และกลุ่มเรียน</h1>
-          <p className="text-sm text-slate-500">ข้อมูล 7 ชุดที่ใช้จัดตาราง (ไฟล์ .csv) · ระบบตรวจว่าข้อมูลครบและเชื่อมกันถูกต้องก่อนบันทึก</p>
+          <p className="text-sm text-slate-500">ข้อมูล 7 ชุดที่ใช้จัดตาราง (ไฟล์ .csv หรือ Excel ไฟล์เดียว 7 ชีต) · ระบบตรวจว่าข้อมูลครบและเชื่อมกันถูกต้องก่อนบันทึก</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button onClick={() => void loadSample('small')} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50" title="แผนกเทคโนโลยีสารสนเทศ 4 กลุ่มเรียน 8 ครู 6 ห้อง">
@@ -96,6 +124,27 @@ export function ImportPage({ onCommitted }: { onCommitted: () => void }) {
           </button>
           <button onClick={() => void loadSample('full')} className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-100" title="10 แผนก 60 กลุ่มเรียน 120 ครู 70 ห้อง 223 วิชา">
             <FileSpreadsheet className="h-4 w-4" /> ตัวอย่างทั้งวิทยาลัย
+          </button>
+          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800" title="ไฟล์ .xlsx ที่มี 7 ชีต ชื่อชีตตามไฟล์ เช่น teacher, room">
+            <Upload className="h-4 w-4" /> นำเข้าไฟล์ Excel
+            <input
+              type="file"
+              accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = '';
+                void importExcel(f);
+              }}
+            />
+          </label>
+          <button
+            onClick={exportExcel}
+            disabled={loadedCount === 0}
+            title={loadedCount === 0 ? 'โหลดตัวอย่างหรือเลือกไฟล์ก่อน' : 'ข้อมูลที่โหลดอยู่ทั้งหมดเป็นไฟล์ Excel เดียว (1 ชีตต่อ 1 ไฟล์)'}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-50"
+          >
+            <Download className="h-4 w-4 text-emerald-600" /> ดาวน์โหลดเป็น Excel
           </button>
           <button onClick={() => setShowMapping((v) => !v)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50">
             {showMapping ? 'ซ่อน Column Mapping' : 'ตั้งค่า Column Mapping'}
