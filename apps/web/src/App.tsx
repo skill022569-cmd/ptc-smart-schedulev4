@@ -25,7 +25,6 @@ import type { AuthSession } from './types/ui';
 
 const ImportPage = lazy(() => import('./pages/ImportPage').then((m) => ({ default: m.ImportPage })));
 const RunCenterPage = lazy(() => import('./pages/RunCenterPage').then((m) => ({ default: m.RunCenterPage })));
-const WorkspacePage = lazy(() => import('./pages/WorkspacePage').then((m) => ({ default: m.WorkspacePage })));
 const TimetableViewsPage = lazy(() => import('./pages/TimetableViewsPage').then((m) => ({ default: m.TimetableViewsPage })));
 const ApprovalsPage = lazy(() => import('./pages/ApprovalsPage').then((m) => ({ default: m.ApprovalsPage })));
 const IssueReportPage = lazy(() => import('./pages/IssueReportPage').then((m) => ({ default: m.IssueReportPage })));
@@ -75,7 +74,7 @@ const NAV_SECTIONS: Array<{ title: string; items: NavItem[] }> = [
 
 const ROLE_LABELS: Record<AccountRole, string> = {
   admin: 'ผู้ดูแลระบบ',
-  scheduler: 'ผู้จัดตาราง',
+  scheduler: 'ฝ่ายวิชาการ',
   teacher: 'ครูผู้สอน',
   student: 'นักเรียน',
   viewer: 'ผู้เยี่ยมชม',
@@ -96,7 +95,6 @@ export function App() {
   const [role, setRole] = useState<AccountRole>(() => getDemoRole());
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [statusVersion, setStatusVersion] = useState(0);
-  const [tableMode, setTableMode] = useState<'week' | 'master'>('week');
 
   const [health, setHealth] = useState<{
     ok: boolean;
@@ -218,36 +216,7 @@ export function App() {
       case 'approvals':
         return <ApprovalsPage key={scopeKey} profile={profile} onDecided={refreshPending} />;
       case 'weekly':
-        return (
-          <div key={scopeKey} className="space-y-4">
-            {effectiveRole !== 'student' && (
-              <div className="flex w-fit rounded-xl border border-slate-200 bg-white p-1" role="tablist" aria-label="รูปแบบตาราง">
-                {(
-                  [
-                    ['week', 'รายสัปดาห์ · ย้าย สลับ งดสอน ชดเชย'],
-                    ['master', 'ตารางหลัก · ย้าย/สลับถาวร'],
-                  ] as const
-                ).map(([m, label]) => (
-                  <button
-                    key={m}
-                    type="button"
-                    role="tab"
-                    aria-selected={tableMode === m}
-                    onClick={() => setTableMode(m)}
-                    className={`rounded-lg px-3 py-1.5 text-sm font-medium ${tableMode === m ? 'bg-indigo-800 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            )}
-            {tableMode === 'master' && effectiveRole !== 'student' ? (
-              <WorkspacePage profile={profile} role={effectiveRole} />
-            ) : (
-              <WeeklyPage profile={profile} role={effectiveRole} jwtStaffId={jwtStaffId} onRequestsChanged={refreshPending} />
-            )}
-          </div>
-        );
+        return <WeeklyPage key={scopeKey} profile={profile} role={effectiveRole} jwtStaffId={jwtStaffId} onRequestsChanged={refreshPending} />;
       case 'staff':
         return <StaffPage key={scopeKey} profile={profile} role={effectiveRole} />;
       case 'dashboard':
@@ -266,7 +235,7 @@ export function App() {
         onFocus={() => api.prefetchTab(item.id, profile)}
         onClick={() => navigate(item.id)}
         aria-current={active ? 'page' : undefined}
-        className={`flex w-full items-center gap-2.5 rounded-md border-l-4 px-3 py-2.5 text-left text-sm font-medium transition ${
+        className={`group flex w-full items-center gap-2.5 rounded-md border-l-4 px-3 py-2.5 text-left text-sm font-medium transition-all duration-200 hover:translate-x-1 ${
           active
             ? 'border-gold-500 bg-indigo-50 text-indigo-800'
             : 'border-transparent text-slate-700 hover:bg-slate-100 hover:text-indigo-800'
@@ -327,11 +296,15 @@ export function App() {
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span
               className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 font-medium ${
-                health?.ok ? 'bg-emerald-500/20 text-emerald-100' : 'bg-gold-500/20 text-gold-100'
+                health?.ok ? 'anim-sheen bg-emerald-500/20 text-emerald-100' : 'bg-gold-500/20 text-gold-100'
               }`}
               title={dbStatus}
             >
-              <Activity className="h-3.5 w-3.5" />
+              <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
+                {health?.ok && <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />}
+                <span className={`relative inline-flex h-2.5 w-2.5 rounded-full ${health?.ok ? 'bg-emerald-400' : healthError ? 'bg-rose-400' : 'animate-pulse bg-gold-400'}`} />
+              </span>
+              <Activity className={`h-3.5 w-3.5 ${health?.ok ? 'anim-heartbeat' : ''}`} />
               {health?.ok ? 'ระบบพร้อมใช้งาน' : healthError ? 'ระบบขัดข้อง' : 'กำลังตรวจสอบ...'}
             </span>
             <label className="flex items-center gap-1.5">
@@ -430,7 +403,7 @@ export function App() {
           <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6">
             <ErrorBoundary resetKey={`${activeTab}-${profile}-${role}`}>
               <Suspense fallback={<PageSkeleton />}>
-                <div key={`${page}-${tableMode}-${effectiveRole}`} className="anim-page">
+                <div key={`${page}-${effectiveRole}`} className="anim-page">
                   {renderPage()}
                 </div>
               </Suspense>

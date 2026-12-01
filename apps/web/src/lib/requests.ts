@@ -12,8 +12,8 @@ export const roomLabelOf = (ctx: ScheduleWorkspacePayload['context'], roomId: st
 };
 
 export const REQUEST_STATUS: Record<ChangeRequest['status'], string> = {
-  pending_peer: 'รอผู้จัดตารางอนุมัติ',
-  pending_admin: 'รอผู้จัดตารางอนุมัติ',
+  pending_peer: 'รอฝ่ายวิชาการอนุมัติ',
+  pending_admin: 'รอฝ่ายวิชาการอนุมัติ',
   approved: 'อนุมัติแล้ว ✓',
   rejected: 'ไม่อนุมัติ',
 };

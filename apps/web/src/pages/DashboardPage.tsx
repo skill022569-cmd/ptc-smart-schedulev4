@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Activity, AlertTriangle, CheckCircle2, Layers, Play, RefreshCw, Users } from 'lucide-react';
+import { CountUp } from '../components/CountUp';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { api } from '../lib/api';
 import type { DashboardData } from '../types/ui';
@@ -88,7 +89,7 @@ export function DashboardPage({ profile }: Props) {
             <span className="text-sm text-slate-500">Hard Violations</span>
             {hardZero ? <CheckCircle2 className="h-5 w-5 text-emerald-600" /> : <AlertTriangle className="h-5 w-5 text-amber-500" />}
           </div>
-          <div className="mt-2 text-3xl font-bold text-slate-900">{data?.report.hardCount ?? 0}</div>
+          <div className="mt-2 text-3xl font-bold text-slate-900"><CountUp value={data?.report.hardCount ?? 0} /></div>
           <div className="mt-1 text-xs text-slate-500">
             {hardZero ? 'ผ่านเงื่อนไขบังคับ 100%' : 'ต้องจัดตารางหรือกดแก้ขัดแย้ง'}
           </div>
@@ -100,7 +101,7 @@ export function DashboardPage({ profile }: Props) {
             <Layers className="h-5 w-5 text-indigo-600" />
           </div>
           <div className="mt-2 text-3xl font-bold text-slate-900">
-            {data?.qualitySummary.scheduleCompleteness.completenessPct ?? 0}%
+            <CountUp value={data?.qualitySummary.scheduleCompleteness.completenessPct ?? 0} />%
           </div>
           <div className="mt-1 text-xs text-slate-500">
             {data?.qualitySummary.scheduleCompleteness.scheduledHours ?? 0} /{' '}
@@ -114,7 +115,7 @@ export function DashboardPage({ profile }: Props) {
             <Users className="h-5 w-5 text-sky-600" />
           </div>
           <div className="mt-2 text-3xl font-bold text-slate-900">
-            {Math.round((data?.report.multiObjective.teacherSatisfaction ?? 0) * 100)}%
+            <CountUp value={Math.round((data?.report.multiObjective.teacherSatisfaction ?? 0) * 100)} />%
           </div>
           <div className="mt-1 text-xs text-slate-500">
             อัตราการใช้ห้อง {Math.round((data?.report.multiObjective.roomUtilization ?? 0) * 100)}%
@@ -126,7 +127,7 @@ export function DashboardPage({ profile }: Props) {
             <span className="text-sm text-slate-500">Fitness Score</span>
             <Activity className="h-5 w-5 text-violet-600" />
           </div>
-          <div className="mt-2 text-3xl font-bold text-slate-900">{data?.report.fitness ?? 0}</div>
+          <div className="mt-2 text-3xl font-bold text-slate-900"><CountUp value={data?.report.fitness ?? 0} decimals={4} /></div>
           <div className="mt-1 text-xs text-slate-500">Soft Penalty: {data?.report.totalPenalty ?? 0}</div>
         </div>
       </div>
@@ -145,7 +146,7 @@ export function DashboardPage({ profile }: Props) {
             ].map(([label, val]) => (
               <div key={String(label)} className="rounded-lg bg-slate-50 p-3">
                 <div className="text-xs text-slate-500">{label}</div>
-                <div className="mt-1 text-xl font-bold text-slate-800">{val}</div>
+                <div className="mt-1 text-xl font-bold text-slate-800"><CountUp value={Number(val)} /></div>
               </div>
             ))}
           </div>

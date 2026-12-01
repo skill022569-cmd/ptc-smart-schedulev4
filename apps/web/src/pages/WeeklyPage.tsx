@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowRightLeft, BookOpen, CalendarClock, Check, ChevronLeft, ChevronRight, DoorOpen, Inbox, MoveRight, Plus, RotateCcw, Send, X, XCircle } from 'lucide-react';
+import { ArrowRightLeft, BookOpen, CalendarClock, Check, ChevronLeft, ChevronRight, DoorOpen, Inbox, Link2, Lock, MoveRight, Plus, RotateCcw, Scissors, Send, Unlock, X, XCircle } from 'lucide-react';
 import {
   DAY_NAMES_TH,
   addDays,
@@ -14,6 +14,7 @@ import {
   type AccountRole,
   type Occurrence,
   type RoomChoice,
+  type ScheduleItem,
   type ScheduleException,
   learningKindOf,
 } from '@ptc/shared';
@@ -64,6 +65,7 @@ export function WeeklyPage({
   /** A teacher's request waiting for its reason before it is sent. */
   const [asking, setAsking] = useState<{ label: string; change: RequestChange } | null>(null);
   const [reason, setReason] = useState('');
+  const [trayPickId, setTrayPickId] = useState<string | null>(null);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
 
@@ -196,7 +198,7 @@ export function WeeklyPage({
     if (!asking || !reason.trim()) return;
     const { label, change } = asking;
     setAsking(null);
-    void run(`ส่งคำขอ${label} ถึงผู้จัดตารางแล้ว — รออนุมัติ`, () => api.createRequest({ ...change, requestedBy: actor, note: reason.trim() }));
+    void run(`ส่งคำขอ${label} ถึงฝ่ายวิชาการแล้ว — รออนุมัติ`, () => api.createRequest({ ...change, requestedBy: actor, note: reason.trim() }));
   };
   const moveTo = (o: Occurrence, date: string, period: number, roomId: string | null = null) => {
     const what = `${subjectOf(o)?.subjectCode ?? ''} (${groupsText(o)})`;
@@ -234,13 +236,133 @@ export function WeeklyPage({
   const permanent = (o: Occurrence, day: number, period: number, roomId: string | null = null) => {
     const text = `${subjectOf(o)?.subjectCode} → ${DAY_NAMES_TH[day]} คาบ ${period}${roomId ? ` ที่ ${roomLabel(roomId)}` : ''} (ทุกสัปดาห์)`;
     if (isAdmin) {
-      void run(`ย้ายถาวร ${text}`, () =>
-        api.moveItems(weekly.versionId, [{ itemId: o.item.id, dayOfWeek: day, startPeriod: period, status: 'scheduled', ...(roomId ? { roomId } : {}) }]).then(() =>
-          api.scheduleLatest(profile, true).then(setData),
-        ),
+      placeItem(o.item, day, period, roomId);
+      masterSave(`ย้ายถาวร ${text}`, () =>
+        api.moveItems(weekly.versionId, [{ itemId: o.item.id, dayOfWeek: day, startPeriod: period, status: 'scheduled', ...(roomId ? { roomId } : {}) }]),
       );
     } else ask(`ย้ายถาวร ${text} `, { kind: 'move_permanent', itemId: o.item.id, day, period, roomId });
   };
+
+  // ---- master timetable (every week): the screen changes at once, then the server copy replaces it ----
+  const setMaster = (
+    change: (xs: ScheduleItem[]) => ScheduleItem[],
+    extra?: { teachers?: Array<{ itemId: string; staffId: string }>; offering?: { id: string; pattern: number[] } },
+  ) =>
+    setData((d) =>
+      d && {
+        ...d,
+        context: {
+          ...d.context,
+          items: change(d.context.items),
+          itemTeachers: extra?.teachers ? [...d.context.itemTeachers, ...extra.teachers] : d.context.itemTeachers,
+          offerings: extra?.offering
+            ? d.context.offerings.map((x) => (x.id === extra.offering!.id ? { ...x, splitPattern: extra.offering!.pattern } : x))
+            : d.context.offerings,
+        },
+      },
+    );
+  const masterSave = (label: string, send: () => Promise<unknown>) =>
+    void run(label, async () => {
+      try {
+        await send();
+      } finally {
+        setData(await api.scheduleLatest(profile, true));
+      }
+    });
+  const placeItem = (it: ScheduleItem, day: number | null, period: number | null, roomId: string | null = null) =>
+    setMaster((xs) =>
+      xs.map((i) => (i.id === it.id ? { ...i, dayOfWeek: day, startPeriod: period, status: day ? ('scheduled' as const) : ('unplaced_tray' as const), roomId: roomId ?? i.roomId } : i)),
+    );
+  const codeOf = (it: ScheduleItem) => maps.subj.get(maps.off.get(it.offeringId)?.subjectId ?? '')?.subjectCode ?? '';
+  const swapPermanent = (a: ScheduleItem, b: ScheduleItem) => {
+    setMaster((xs) =>
+      xs.map((i) => (i.id === a.id ? { ...i, dayOfWeek: b.dayOfWeek, startPeriod: b.startPeriod } : i.id === b.id ? { ...i, dayOfWeek: a.dayOfWeek, startPeriod: a.startPeriod } : i)),
+    );
+    masterSave(`สลับถาวร ${codeOf(a)} ⇄ ${codeOf(b)} (ทุกสัปดาห์)`, () =>
+      api.moveItems(weekly.versionId, [
+        { itemId: a.id, dayOfWeek: b.dayOfWeek, startPeriod: b.startPeriod, status: 'scheduled' },
+        { itemId: b.id, dayOfWeek: a.dayOfWeek, startPeriod: a.startPeriod, status: 'scheduled' },
+      ]),
+    );
+  };
+  const toTray = (it: ScheduleItem) => {
+    placeItem(it, null, null);
+    masterSave(`นำ ${codeOf(it)} ออกไปไว้ที่ถาดรอจัด (ทุกสัปดาห์)`, () =>
+      api.moveItems(weekly.versionId, [{ itemId: it.id, dayOfWeek: null, startPeriod: null, status: 'unplaced_tray' }]),
+    );
+  };
+  const toggleLock = (it: ScheduleItem) => {
+    setMaster((xs) => xs.map((i) => (i.id === it.id ? { ...i, isLocked: !it.isLocked } : i)));
+    masterSave(it.isLocked ? `ปลดล็อก ${codeOf(it)} แล้ว` : `ล็อก ${codeOf(it)} แล้ว (ย้ายถาวรไม่ได้)`, () => api.moveItem(weekly.versionId, it.id, { isLocked: !it.isLocked }));
+  };
+  const patternOf = (it: ScheduleItem) => {
+    const off = maps.off.get(it.offeringId);
+    return off?.splitPattern?.length ? off.splitPattern : [off?.periodsPerWeek ?? it.duration];
+  };
+  const partOf = (it: ScheduleItem) => {
+    const n = patternOf(it).length;
+    return n > 1 ? `${it.segmentIndex + 1}/${n}` : '';
+  };
+  /** Every way to cut `d` periods into 2+ whole pieces; long blocks get the two-piece cuts and all-singles. */
+  const cutsOf = (d: number): number[][] => {
+    if (d > 4) return [...Array.from({ length: d - 1 }, (_, k) => [k + 1, d - k - 1]), Array(d).fill(1)];
+    const out: number[][] = [];
+    const walk = (left: number, acc: number[]) => {
+      if (left === 0) return void (acc.length >= 2 && out.push(acc));
+      for (let k = 1; k <= left; k++) walk(left - k, [...acc, k]);
+    };
+    walk(d, []);
+    return out.sort((a, b) => a.length - b.length);
+  };
+  const nextPiece = (it: ScheduleItem) =>
+    ctx.items.find((x) => x.offeringId === it.offeringId && x.segmentIndex === it.segmentIndex + 1 && x.subgroupId === it.subgroupId);
+  const canJoin = (it: ScheduleItem) => {
+    const n = nextPiece(it);
+    return !!n && it.status === 'scheduled' && n.status === 'scheduled' && n.dayOfWeek === it.dayOfWeek && n.startPeriod === it.startPeriod! + it.duration && n.roomId === it.roomId;
+  };
+  const hasWeekly = (it: ScheduleItem) =>
+    exceptions.some((e) => e.itemId === it.id) || weekly.requests.some((r) => r.status.startsWith('pending') && JSON.stringify(r.payload).includes(it.id));
+  const split = (it: ScheduleItem, sizes: number[]) => {
+    const s = it.segmentIndex;
+    const tracks = ctx.items.filter((i) => i.offeringId === it.offeringId && i.segmentIndex === s);
+    const gone = new Set(tracks.map((t) => t.id));
+    const pieces: ScheduleItem[] = [];
+    const teachers: Array<{ itemId: string; staffId: string }> = [];
+    for (const t of tracks) {
+      let at = 0;
+      sizes.forEach((n, j) => {
+        const p = { ...t, id: `tmp:${t.id}:${j}`, segmentIndex: s + j, duration: n, startPeriod: t.startPeriod == null ? null : t.startPeriod + at };
+        pieces.push(p);
+        for (const tt of ctx.itemTeachers.filter((x) => x.itemId === t.id)) teachers.push({ itemId: p.id, staffId: tt.staffId });
+        at += n;
+      });
+    }
+    const pattern = patternOf(it);
+    setMaster(
+      (xs) => [
+        ...xs.filter((i) => !gone.has(i.id)).map((i) => (i.offeringId === it.offeringId && i.segmentIndex > s ? { ...i, segmentIndex: i.segmentIndex + sizes.length - 1 } : i)),
+        ...pieces,
+      ],
+      { teachers, offering: { id: it.offeringId, pattern: [...pattern.slice(0, s), ...sizes, ...pattern.slice(s + 1)] } },
+    );
+    masterSave(`แบ่ง ${codeOf(it)} เป็น ${sizes.join('+')} คาบแล้ว — คลิกแต่ละช่วงเพื่อย้ายแยกกัน`, () => api.splitItem(weekly.versionId, it.id, sizes));
+  };
+  const join = (it: ScheduleItem) => {
+    const s = it.segmentIndex;
+    const nxt = nextPiece(it)!;
+    const pattern = patternOf(it);
+    setMaster(
+      (xs) =>
+        xs
+          .filter((i) => i.id !== nxt.id)
+          .map((i) =>
+            i.id === it.id ? { ...i, duration: it.duration + nxt.duration } : i.offeringId === it.offeringId && i.segmentIndex > s + 1 ? { ...i, segmentIndex: i.segmentIndex - 1 } : i,
+          ),
+      { offering: { id: it.offeringId, pattern: [...pattern.slice(0, s), pattern[s]! + pattern[s + 1]!, ...pattern.slice(s + 2)] } },
+    );
+    masterSave(`รวม ${codeOf(it)} เป็น ${it.duration + nxt.duration} คาบติดกันแล้ว`, () => api.joinItem(weekly.versionId, it.id));
+  };
+  const trayItems = ctx.items.filter((i) => i.status === 'unplaced_tray');
   const saveUnit = (o: Occurrence, unit: string) => {
     const code = subjectOf(o)?.subjectCode;
     if (!code) return;
@@ -318,8 +440,8 @@ export function WeeklyPage({
             {role === 'student'
               ? 'ตารางเรียนของกลุ่มเรียนตามวันที่จริง รวมคาบที่ย้ายหรือสอนชดเชยในสัปดาห์นั้น'
               : isAdmin
-                ? 'ปรับได้อิสระเฉพาะสัปดาห์ โดยตารางหลักไม่เปลี่ยน · งดสอนแล้วนับเป็นคาบค้างจนกว่าจะลงชดเชย (เสาร์–อาทิตย์ได้) · อนุมัติคำขอของครูได้ทางขวามือ'
-                : 'ครูเลือกคาบของตนเพื่อขอย้าย ขอสลับ ของดสอน หรือขอลงชดเชย (เสาร์–อาทิตย์ได้) — ทุกคำขอต้องให้ผู้ดูแลระบบหรือผู้จัดตารางอนุมัติก่อน'}
+                ? 'คลิกคาบเพื่อย้าย สลับ งดสอน ชดเชย เปลี่ยนห้อง (เฉพาะสัปดาห์หรือถาวร) แบ่งคาบ หรือล็อก ได้ในที่เดียว · ปรับเฉพาะสัปดาห์ได้โดยตารางหลักไม่เปลี่ยน · งดสอนแล้วนับเป็นคาบค้างจนกว่าจะลงชดเชย (เสาร์–อาทิตย์ได้) · อนุมัติคำขอของครูได้ทางขวามือ'
+                : 'ครูเลือกคาบของตนเพื่อขอย้าย ขอสลับ ของดสอน หรือขอลงชดเชย (เสาร์–อาทิตย์ได้) — ทุกคำขอต้องให้ผู้ดูแลระบบหรือฝ่ายวิชาการอนุมัติก่อน'}
           </p>
         </div>
         <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1">
@@ -413,7 +535,7 @@ export function WeeklyPage({
                 ))}
               </tr>
             </thead>
-            <tbody>
+            <tbody key={`${weekStart}-${view}-${target}`} className="anim-fade">
               {days.map((day) => {
                 const date = addDays(weekStart, day - 1);
                 const weekend = day >= 6;
@@ -468,7 +590,7 @@ export function WeeklyPage({
                                     e.stopPropagation();
                                     clickCard(o);
                                   }}
-                                  className={`lift flex min-h-14 flex-1 flex-col items-center justify-center rounded-md border px-2 py-1 text-center text-[11px] leading-snug ${KIND_CARD[kind]} ${ring}`}
+                                  className={`lift anim-pop flex min-h-14 flex-1 flex-col items-center justify-center rounded-md border px-2 py-1 text-center text-[11px] leading-snug ${KIND_CARD[kind]} ${ring}`}
                                 >
                                   <KindBadge kind={kind} />
                                   {(() => {
@@ -566,7 +688,7 @@ export function WeeklyPage({
 
               {!canAct(selected) ? (
                 <p className="mt-3 text-xs text-slate-500">
-                  {role === 'teacher' && !me ? 'เลือก "ใช้งานในนามครู" ด้านบนก่อน' : 'คุณดูได้อย่างเดียว — ปรับได้เฉพาะคาบที่ตนเองสอน หรือผู้จัดตาราง'}
+                  {role === 'teacher' && !me ? 'เลือก "ใช้งานในนามครู" ด้านบนก่อน' : 'คุณดูได้อย่างเดียว — ปรับได้เฉพาะคาบที่ตนเองสอน หรือฝ่ายวิชาการ'}
                 </p>
               ) : (
                 <>
@@ -582,14 +704,19 @@ export function WeeklyPage({
                       </button>
                     )}
                     <button type="button" onClick={() => setShowPermanent(!showPermanent)} className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium hover:bg-slate-50">
-                      <CalendarClock className="h-3.5 w-3.5" /> {isAdmin ? 'ย้ายถาวร' : 'ขอย้ายถาวร'}
+                      <CalendarClock className="h-3.5 w-3.5" /> {isAdmin ? 'ย้าย / สลับถาวร' : 'ขอย้ายถาวร'}
                     </button>
+                    {isAdmin && !selected.item.id.startsWith('tmp:') && (
+                      <button type="button" onClick={() => toggleLock(selected.item)} className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium hover:bg-slate-50">
+                        {selected.item.isLocked ? <Unlock className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />} {selected.item.isLocked ? 'ปลดล็อก' : 'ล็อกคาบ'}
+                      </button>
+                    )}
                   </div>
 
                   {showPermanent && (
                     <div className="mt-2 rounded-lg border border-slate-200 p-2">
                       <div className="text-xs font-semibold text-slate-700">
-                        {isAdmin ? 'ย้ายในตารางหลัก (มีผลทุกสัปดาห์):' : 'เลือกช่องที่ต้องการ — คำขอจะส่งถึงผู้จัดตารางเพื่ออนุมัติ:'}
+                        {isAdmin ? 'ย้ายในตารางหลัก (มีผลทุกสัปดาห์):' : 'เลือกช่องที่ต้องการ — คำขอจะส่งถึงฝ่ายวิชาการเพื่ออนุมัติ:'}
                       </div>
                       <div className="mt-1 flex max-h-28 flex-wrap gap-1 overflow-y-auto">
                         {permanentMoves.length === 0 && <span className="text-xs text-slate-500">ไม่มีช่องว่างในตารางหลัก</span>}
@@ -619,6 +746,76 @@ export function WeeklyPage({
                           </button>
                         )}
                       </div>
+                      {isAdmin && masterPlan && (
+                        <>
+                          <div className="mt-2 text-xs font-semibold text-slate-700">สลับถาวรกับคาบอื่น:</div>
+                          <div className="mt-1 max-h-28 space-y-1 overflow-y-auto">
+                            {masterPlan.swaps.filter((w) => w.ok).length === 0 && <span className="text-xs text-slate-500">ไม่มีคาบที่สลับกันได้ทั้ง 2 ฝั่ง</span>}
+                            {masterPlan.swaps
+                              .filter((w) => w.ok)
+                              .map((w) => {
+                                const other = ctx.items.find((i) => i.id === w.otherItemId);
+                                return other ? (
+                                  <button
+                                    key={w.otherItemId}
+                                    type="button"
+                                    onClick={() => swapPermanent(selected.item, other)}
+                                    className="block w-full rounded border border-sky-300 bg-sky-50 px-2 py-1 text-left text-[11px] transition hover:translate-x-0.5 hover:bg-sky-100"
+                                  >
+                                    <b>{DAY_SHORT[w.day]} คาบ {w.period}</b> · {codeOf(other)}
+                                  </button>
+                                ) : null;
+                              })}
+                          </div>
+                          {!selected.item.isLocked && (
+                            <button type="button" onClick={() => toTray(selected.item)} className="mt-2 inline-flex items-center gap-1 text-[11px] text-slate-600 underline">
+                              <Inbox className="h-3 w-3" /> เอาออกไปถาดรอจัด (ทุกสัปดาห์)
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  {isAdmin && !selected.item.id.startsWith('tmp:') && (selected.item.duration >= 2 || canJoin(selected.item)) && (
+                    <div className="anim-fade mt-3 rounded-lg border border-gold-500/60 bg-gold-100/40 p-2.5">
+                      <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-800">
+                        <Scissors className="h-4 w-4 text-gold-600" /> แบ่งคาบ ({selected.item.duration} คาบติดกัน{partOf(selected.item) ? ` · ช่วง ${partOf(selected.item)}` : ''})
+                      </h3>
+                      {hasWeekly(selected.item) ? (
+                        <p className="mt-0.5 text-[11px] text-slate-600">คาบนี้มีการย้าย งดสอน หรือคำขอรายสัปดาห์อยู่ — กด "คืนตามตารางหลัก" หรือตัดสินคำขอก่อน จึงแบ่งหรือรวมได้</p>
+                      ) : selected.item.isLocked ? (
+                        <p className="mt-0.5 text-[11px] text-slate-600">ปลดล็อกก่อนจึงแบ่งหรือรวมได้</p>
+                      ) : (
+                        <>
+                          {selected.item.duration >= 2 && (
+                            <>
+                              <p className="mt-0.5 text-[11px] text-slate-500">เลือกว่าจะแบ่งเป็นช่วงละกี่คาบ (คาบละ 1 ชม.) มีผลทุกสัปดาห์ แล้วย้ายแต่ละช่วงแยกกันได้</p>
+                              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                {cutsOf(selected.item.duration).map((sizes) => (
+                                  <button
+                                    key={sizes.join('+')}
+                                    type="button"
+                                    onClick={() => split(selected.item, sizes)}
+                                    className="rounded-md border border-gold-500 bg-white px-2 py-1 text-xs font-semibold text-slate-800 transition hover:-translate-y-0.5 hover:bg-gold-100 hover:shadow-sm"
+                                  >
+                                    {sizes.join(' + ')}
+                                  </button>
+                                ))}
+                              </div>
+                            </>
+                          )}
+                          {canJoin(selected.item) && (
+                            <button
+                              type="button"
+                              onClick={() => join(selected.item)}
+                              className="mt-2 inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium transition hover:-translate-y-0.5 hover:bg-slate-50"
+                            >
+                              <Link2 className="h-3.5 w-3.5" /> รวมกับช่วงถัดไป → {selected.item.duration + nextPiece(selected.item)!.duration} คาบติดกัน
+                            </button>
+                          )}
+                        </>
+                      )}
                     </div>
                   )}
 
@@ -713,6 +910,52 @@ export function WeeklyPage({
             )}
           </section>
 
+          {isAdmin && trayItems.length > 0 && (
+            <section className="rounded-xl border border-slate-200 bg-white p-4">
+              <h2 className="flex items-center gap-1.5 font-bold text-slate-900">
+                <Inbox className="h-4 w-4 text-gold-600" /> ถาดคาบรอจัด ({trayItems.length})
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500">คาบที่ยังไม่ได้ลงตารางหลัก — เลือกช่องที่ว่างเพื่อลง (มีผลทุกสัปดาห์)</p>
+              <ul className="mt-2 space-y-1.5 text-xs">
+                {trayItems.map((it) => {
+                  const open = trayPickId === it.id;
+                  const moves = open ? planCellActions(ctx, it.id).moves.filter((m) => m.ok) : [];
+                  return (
+                    <li key={it.id} className="rounded-lg border border-slate-200 bg-slate-50 p-2">
+                      <div className="font-medium text-slate-800">
+                        {codeOf(it)} · {it.duration} คาบ · {(maps.gByOff.get(it.offeringId) ?? []).map((g) => maps.group.get(g)?.groupCode).join(', ')}
+                      </div>
+                      <button type="button" onClick={() => setTrayPickId(open ? null : it.id)} className="mt-1 rounded bg-indigo-700 px-2 py-0.5 font-semibold text-white hover:bg-indigo-800">
+                        {open ? 'ปิด' : 'เลือกช่องที่จะลง'}
+                      </button>
+                      {open && (
+                        <div className="anim-fade mt-1.5 flex flex-wrap gap-1">
+                          {moves.length === 0 && <span className="text-slate-500">ไม่มีช่องที่ว่างพร้อมกัน</span>}
+                          {moves.map((m) => (
+                            <button
+                              key={`${m.day}:${m.period}`}
+                              type="button"
+                              onClick={() => {
+                                setTrayPickId(null);
+                                placeItem(it, m.day, m.period);
+                                masterSave(`ลง ${codeOf(it)} ที่${DAY_NAMES_TH[m.day]} คาบ ${m.period} (ทุกสัปดาห์)`, () =>
+                                  api.moveItems(weekly.versionId, [{ itemId: it.id, dayOfWeek: m.day, startPeriod: m.period, status: 'scheduled' }]),
+                                );
+                              }}
+                              className="rounded border border-emerald-300 bg-emerald-50 px-1.5 py-0.5 text-[11px] text-emerald-800 hover:bg-emerald-100"
+                            >
+                              {DAY_SHORT[m.day]} คาบ {m.period}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
+
           <section className="rounded-xl border border-slate-200 bg-white p-4">
             <h2 className="flex items-center gap-1.5 font-bold text-slate-900">
               <Inbox className="h-4 w-4 text-indigo-700" /> คาบค้างสอน ({owed.length})
@@ -803,7 +1046,7 @@ export function WeeklyPage({
                 </button>
               ))}
             </div>
-            {!isAdmin && <p className="mt-2 text-[11px] text-slate-500">เลือกห้องแล้วระบบจะส่งคำขอถึงผู้จัดตารางเพื่ออนุมัติ</p>}
+            {!isAdmin && <p className="mt-2 text-[11px] text-slate-500">เลือกห้องแล้วระบบจะส่งคำขอถึงฝ่ายวิชาการเพื่ออนุมัติ</p>}
             {isAdmin &&
               (newRoom ? (
                 <form

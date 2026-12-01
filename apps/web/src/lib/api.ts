@@ -266,9 +266,6 @@ export const api = {
         case 'quality':
           void import('../pages/QualitySummaryPage');
           break;
-        case 'workspace':
-          void import('../pages/WorkspacePage');
-          break;
         case 'views':
           void import('../pages/TimetableViewsPage');
           break;

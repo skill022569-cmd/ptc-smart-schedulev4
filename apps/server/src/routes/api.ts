@@ -59,6 +59,7 @@ import {
   type LoadedWorkspace,
 } from '../services/schedule-loader.service';
 import { applySegmentPlan, planJoin, planSplit, withPlan, type SegmentPlan } from '../services/segments.service';
+import { ensureLoginAccounts } from '../services/accounts.service';
 import { SCENARIOS_CATALOG_25 } from '../data/scenarios-catalog';
 
 function strParam(v: string | string[] | undefined): string {
@@ -217,6 +218,7 @@ export function createApiRouter(): Router {
       return;
     }
     const { username, password } = parsed.data;
+    await ensureLoginAccounts();
     const found = await db.select().from(accounts).where(eq(accounts.username, username)).limit(1);
     const acc = found[0];
     if (!acc || !verifyPassword(password, acc.passwordHash)) {
@@ -548,7 +550,7 @@ export function createApiRouter(): Router {
     changes: Array<{ itemId: string; patch: z.infer<typeof MoveItemSchema> }>,
   ) => {
     if (!['admin', 'scheduler'].includes(req.user?.role ?? '')) {
-      res.status(403).json({ error: 'เฉพาะผู้ดูแลระบบหรือผู้จัดตารางเท่านั้น — ครูโปรดส่งคำขอในหน้าตารางรายสัปดาห์' });
+      res.status(403).json({ error: 'เฉพาะผู้ดูแลระบบหรือฝ่ายวิชาการเท่านั้น — ครูโปรดส่งคำขอในหน้าตารางรายสัปดาห์' });
       return;
     }
     const ws = await loadContextFromDb({ versionId });
@@ -591,7 +593,7 @@ export function createApiRouter(): Router {
   // Split a class block into whole-period pieces ({ sizes: [1, 2] }) or join it with the next piece.
   const segmentRoute = (make: (ctx: LoadedWorkspace['ctx'], versionId: string, itemId: string, body: unknown) => SegmentPlan) =>
     async (req: Request, res: Response) => {
-      if (!['admin', 'scheduler'].includes(req.user?.role ?? '')) return void res.status(403).json({ error: 'เฉพาะผู้ดูแลระบบหรือผู้จัดตารางเท่านั้น' });
+      if (!['admin', 'scheduler'].includes(req.user?.role ?? '')) return void res.status(403).json({ error: 'เฉพาะผู้ดูแลระบบหรือฝ่ายวิชาการเท่านั้น' });
       const versionId = strParam(req.params.versionId);
       const itemId = strParam(req.params.itemId);
       try {
@@ -804,7 +806,7 @@ export function createApiRouter(): Router {
 
   const ISSUE_DECIDERS = ['admin', 'scheduler'];
   router.post('/issues/:id/reject', async (req: Request, res: Response) => {
-    if (!ISSUE_DECIDERS.includes(req.user?.role ?? '')) return void res.status(403).json({ error: 'เฉพาะผู้ดูแลระบบหรือผู้จัดตารางเท่านั้น' });
+    if (!ISSUE_DECIDERS.includes(req.user?.role ?? '')) return void res.status(403).json({ error: 'เฉพาะผู้ดูแลระบบหรือฝ่ายวิชาการเท่านั้น' });
     const id = strParam(req.params.id);
     const [row] = await db.select({ status: issueReports.status }).from(issueReports).where(eq(issueReports.id, id)).limit(1);
     if (!row) return void res.status(404).json({ error: 'ไม่พบใบแจ้งเหตุ' });
@@ -815,7 +817,7 @@ export function createApiRouter(): Router {
   });
 
   router.post('/issues/:id/apply', async (req: Request, res: Response) => {
-    if (!ISSUE_DECIDERS.includes(req.user?.role ?? '')) return void res.status(403).json({ error: 'เฉพาะผู้ดูแลระบบหรือผู้จัดตารางเท่านั้น' });
+    if (!ISSUE_DECIDERS.includes(req.user?.role ?? '')) return void res.status(403).json({ error: 'เฉพาะผู้ดูแลระบบหรือฝ่ายวิชาการเท่านั้น' });
     const id = strParam(req.params.id);
     const optionIndex = Number(req.body?.optionIndex ?? 0);
     const ws = await loadContextFromDb();

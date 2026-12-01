@@ -3,6 +3,7 @@
   "installCommand": "pnpm install && pnpm --filter @ptc/server build:vercel",
   "buildCommand": "pnpm --filter @ptc/web build",
   "outputDirectory": "apps/web/dist",
+  "regions": ["sin1"],
   "functions": {
     "api/index.mjs": {
       "maxDuration": 60,

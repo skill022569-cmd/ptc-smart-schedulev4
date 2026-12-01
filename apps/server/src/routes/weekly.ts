@@ -105,7 +105,7 @@ const fail = (res: Response, e: unknown) => {
 const MANAGERS = ['admin', 'scheduler'];
 const isManager = (req: Request) => MANAGERS.includes(req.user?.role ?? '');
 const deny = (res: Response, message: string) => res.status(403).json({ error: message });
-const MANAGER_ONLY = 'เฉพาะผู้ดูแลระบบหรือผู้จัดตารางเท่านั้น — ครูโปรดส่งคำขอให้ผู้จัดตารางอนุมัติ';
+const MANAGER_ONLY = 'เฉพาะผู้ดูแลระบบหรือฝ่ายวิชาการเท่านั้น — ครูโปรดส่งคำขอให้ฝ่ายวิชาการอนุมัติ';
 
 /** Move one dated class (or cancel it when `to` is null) after checking the target is free. */
 async function applyDatedMove(
@@ -159,9 +159,11 @@ export function registerWeeklyRoutes(router: Router, strParam: (v: string | stri
   router.get('/weekly/data', async (_req: Request, res: Response) => {
     try {
       await ensureTables();
-      const s = await loadWeekState();
-      const [reqRows] = await pool.query<RowDataPacket[]>('SELECT * FROM change_requests ORDER BY created_at DESC LIMIT 200');
-      const [planRows] = await pool.query<RowDataPacket[]>('SELECT * FROM lesson_plans');
+      const [s, [reqRows], [planRows]] = await Promise.all([
+        loadWeekState(),
+        pool.query<RowDataPacket[]>('SELECT * FROM change_requests ORDER BY created_at DESC LIMIT 200'),
+        pool.query<RowDataPacket[]>('SELECT * FROM lesson_plans'),
+      ]);
       res.json({
         versionId: s.versionId,
         termStart: s.ctx.term.startDate,
@@ -330,7 +332,7 @@ export function registerWeeklyRoutes(router: Router, strParam: (v: string | stri
   });
 
   router.post('/weekly/requests/:id/decide', async (req: Request, res: Response) => {
-    if (!isManager(req)) return void deny(res, 'เฉพาะผู้ดูแลระบบหรือผู้จัดตารางเท่านั้นที่อนุมัติคำขอได้');
+    if (!isManager(req)) return void deny(res, 'เฉพาะผู้ดูแลระบบหรือฝ่ายวิชาการเท่านั้นที่อนุมัติคำขอได้');
     const parsed = z.object({ accept: z.boolean(), by: z.string().min(1).max(60) }).safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'ข้อมูลไม่ถูกต้อง' });
@@ -358,7 +360,7 @@ export function registerWeeklyRoutes(router: Router, strParam: (v: string | stri
 
   // Add a classroom or a shared space (hall / the college dome) so classes can be moved there.
   router.post('/rooms', async (req: Request, res: Response) => {
-    if (!isManager(req)) return void deny(res, 'เฉพาะผู้ดูแลระบบหรือผู้จัดตารางเท่านั้นที่เพิ่มห้องได้');
+    if (!isManager(req)) return void deny(res, 'เฉพาะผู้ดูแลระบบหรือฝ่ายวิชาการเท่านั้นที่เพิ่มห้องได้');
     const parsed = z
       .object({ roomCode: z.string().trim().min(1).max(30), capacity: z.number().int().min(1).max(5000), shared: z.boolean() })
       .safeParse(req.body);
