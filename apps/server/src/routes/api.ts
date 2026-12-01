@@ -59,7 +59,7 @@ import {
   type LoadedWorkspace,
 } from '../services/schedule-loader.service';
 import { applySegmentPlan, planJoin, planSplit, withPlan, type SegmentPlan } from '../services/segments.service';
-import { ensureLoginAccounts } from '../services/accounts.service';
+import { ensureLoginAccounts, RETIRED_USERNAMES } from '../services/accounts.service';
 import { SCENARIOS_CATALOG_25 } from '../data/scenarios-catalog';
 
 function strParam(v: string | string[] | undefined): string {
@@ -219,6 +219,7 @@ export function createApiRouter(): Router {
     }
     const { username, password } = parsed.data;
     await ensureLoginAccounts();
+    if (RETIRED_USERNAMES.includes(username)) return void res.status(401).json({ error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' });
     const found = await db.select().from(accounts).where(eq(accounts.username, username)).limit(1);
     const acc = found[0];
     if (!acc || !verifyPassword(password, acc.passwordHash)) {

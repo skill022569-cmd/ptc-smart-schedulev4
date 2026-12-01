@@ -1,11 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import { db } from '../db/client';
-import { accounts, staff } from '../db/schema';
+import { accounts, consentRecords, staff } from '../db/schema';
 import { LOGIN_ACCOUNTS } from '../data/login-accounts';
+
+/** Old demo logins whose passwords are published in the test datasets: removed and never accepted. */
+export const RETIRED_USERNAMES: readonly string[] = ['scheduler', 'teacher', 'student', 'viewer'];
 
 /** Make sure the college login accounts exist with their current password hash, role and teacher link. */
 async function syncLoginAccounts(): Promise<void> {
+  const retired = await db.select({ id: accounts.id }).from(accounts).where(inArray(accounts.username, [...RETIRED_USERNAMES]));
+  if (retired.length > 0) {
+    const ids = retired.map((r) => r.id);
+    await db.delete(consentRecords).where(inArray(consentRecords.accountId, ids));
+    await db.delete(accounts).where(inArray(accounts.id, ids));
+  }
   const codes = LOGIN_ACCOUNTS.map((a) => a.staffCode).filter((c): c is string => !!c);
   const [staffRows, existing] = await Promise.all([
     codes.length ? db.select({ id: staff.id, code: staff.employeeCode }).from(staff).where(inArray(staff.employeeCode, codes)) : [],
