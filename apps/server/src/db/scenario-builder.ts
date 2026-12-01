@@ -270,6 +270,18 @@ const DEPARTMENTS: Record<string, DeptDef> = {
         'การออกแบบระบบไฟฟ้า|ระบบควบคุมในงานอุตสาหกรรม|การโปรแกรมพีแอลซี|อิเล็กทรอนิกส์กำลัง|ระบบไฟฟ้ากำลัง|พลังงานทดแทน|การส่งและจ่ายไฟฟ้า|มาตรฐานการติดตั้งทางไฟฟ้า',
     ),
   },
+  WELD: {
+    code: 'WELD',
+    name: 'แผนกวิชาช่างเชื่อมโลหะ',
+    field: 'ช่างเชื่อมโลหะ',
+    pvc: '20103',
+    pvs: '30103',
+    labs: [],
+    cores: split(
+      'งานเชื่อมแก๊ส|งานเชื่อมไฟฟ้าเบื้องต้น|งานโลหะแผ่น|เขียนแบบงานโลหะ|งานเชื่อมทิก|งานเชื่อมมิก|งานตัดโลหะด้วยแก๊สและพลาสมา|งานโครงสร้างโลหะ|วัสดุงานเชื่อม|งานเชื่อมท่อ|การตรวจสอบงานเชื่อม|งานประกอบโครงสร้างเหล็ก|' +
+        'เทคโนโลยีงานเชื่อม|การออกแบบรอยต่องานเชื่อม|งานเชื่อมโลหะพิเศษ|การทดสอบแบบไม่ทำลาย|มาตรฐานงานเชื่อม|การประมาณราคางานโลหะ|งานเชื่อมอัตโนมัติ|การควบคุมคุณภาพงานเชื่อม',
+    ),
+  },
   GD: {
     code: 'GD',
     name: 'แผนกวิชาคอมพิวเตอร์กราฟิก',
@@ -356,7 +368,8 @@ function deptCores(dept: DeptDef, ly: LevelYear): SubjectDef[] {
   return result;
 }
 
-function splitPatternFor(total: number, consecutive: boolean, practice: number): number[] {
+/** Weekly blocks of a subject: consecutive subjects stay whole, others split into 2–3 period blocks. */
+export function splitPatternFor(total: number, consecutive: boolean, practice: number): number[] {
   if (consecutive || total <= 3) return [total];
   if (total === 4) return practice >= 3 ? [4] : [2, 2];
   const parts: number[] = [];
@@ -374,7 +387,7 @@ const MALE_NAMES = split('สมชาย|ธนากร|กิตติพง�
 const FEMALE_NAMES = split('สุภาพร|กมลชนก|ณัฐธิดา|พิมพ์ชนก|ศิริพร|อรอุมา|จิราพร|ปวีณา|ธิดารัตน์|วรรณิภา|สุนิสา|ชนิดา|กัญญารัตน์|พรทิพย์|มณีรัตน์|นภัสสร|รัตนาภรณ์|อัญชลี|ปิยธิดา|เบญจวรรณ');
 const LAST_NAMES = split('ใจดี|ศรีสุข|ทองมา|วงศ์ใหญ่|แก้วประเสริฐ|บุญมี|สายทอง|พรหมมา|ศักดิ์ดี|รุ่งเรือง|จันทร์เพ็ญ|มีสุข|เพชรรัตน์|สมบูรณ์|ชัยมงคล|อินทร์แก้ว|บุญเรือง|ศรีวงศ์|พิทักษ์ไทย|ทองคำ|ประเสริฐสุข|แสงอรุณ|เจริญผล|สุวรรณภูมิ|ธนสาร|มั่นคง|รักษาดี|ภูมิพัฒน์|วัฒนกุล|นาคสวัสดิ์');
 
-function personName(rng: () => number, adult: boolean): string {
+export function personName(rng: () => number, adult: boolean): string {
   const female = rng() < 0.5;
   const first = pick(rng, female ? FEMALE_NAMES : MALE_NAMES);
   const last = pick(rng, LAST_NAMES);
@@ -1081,6 +1094,96 @@ export function buildQ21(): ScenarioDataset {
   });
 }
 
+/**
+ * Mid-size demo college (like Phonthong): 5 vocational departments + general studies, 25 groups,
+ * 50 teachers, 34 rooms incl. workshops and the college dome. Used for the downloadable Excel demo workbook.
+ */
+export const MID_COLLEGE_DEPARTMENTS = ['ACC', 'AUTO', 'BCT', 'ELEC', 'WELD'] as const;
+export function buildMidCollege(): ScenarioDataset {
+  const seed = 20261202;
+  const rng = createRng(seed ^ 0x2c1b3c6d);
+  const groups: GroupSpec[] = [];
+  for (const dept of MID_COLLEGE_DEPARTMENTS) {
+    const layout: Array<[LevelYear, number]> = [
+      ['ปวช.1', 1],
+      ['ปวช.1', 2],
+      ['ปวช.2', 1],
+      ['ปวช.3', 1],
+      ['ปวส.1', 1],
+    ];
+    for (const [ly, roomNo] of layout) {
+      groups.push({
+        dept,
+        ly,
+        roomNo,
+        studentCount: ly.startsWith('ปวส.') ? intBetween(rng, 20, 32) : intBetween(rng, 26, 38),
+        subgroups: false,
+        programType: ly === 'ปวส.1' && (dept === 'AUTO' || dept === 'ELEC') ? 'ทวิภาคี' : 'ปกติ',
+      });
+    }
+  }
+
+  const teachers: TeacherSpec[] = [];
+  const positions = ['ครู', 'ครูชำนาญการ', 'ครูชำนาญการพิเศษ', 'ครูผู้ช่วย', 'พนักงานราชการ (ครู)'];
+  const generalPlan: Array<[Discipline, number]> = [
+    ['thai', 2],
+    ['english', 3],
+    ['math', 2],
+    ['science', 3],
+    ['social', 2],
+    ['pe', 2],
+    ['business', 1],
+  ];
+  for (const [discipline, count] of generalPlan) {
+    for (let i = 0; i < count; i++) {
+      teachers.push({ dept: 'GEN', disciplines: [discipline], core: false, position: i === 0 && discipline === 'thai' ? 'หัวหน้าแผนกวิชาสามัญสัมพันธ์' : positions[teachers.length % positions.length]! });
+    }
+  }
+  for (const dept of MID_COLLEGE_DEPARTMENTS) {
+    for (let i = 0; i < 7; i++) {
+      teachers.push({
+        dept,
+        disciplines: dept === 'BCT' ? ['computer'] : [],
+        core: true,
+        position: i === 0 ? `หัวหน้า${DEPARTMENTS[dept]!.name}` : positions[i % positions.length]!,
+      });
+    }
+  }
+
+  const rooms: RoomSpec[] = [];
+  const add = (building: string, type: RoomTypeCode, n: number, capacity: number, features: string[], allowMultiGroup = false) => {
+    for (let i = 0; i < n; i++) rooms.push({ building, type, capacity, features, allowMultiGroup });
+  };
+  add('1', 'theory', 10, 40, ['projector', 'whiteboard']);
+  add('2', 'theory', 8, 42, ['projector', 'whiteboard']);
+  add('3', 'lab_com', 6, 40, ['projector', 'air_conditioner', 'computers']);
+  add('4', 'theory', 6, 40, ['workshop_access']);
+  add('4', 'lecture_hall', 2, 120, ['projector', 'sound_system', 'air_conditioner']);
+  add('5', 'activity_yard', 1, 400, ['outdoor'], true);
+  add('5', 'dome', 1, 600, ['roof', 'sound_system'], true);
+
+  return buildScenario({
+    code: 'PTC-MID',
+    name: 'วิทยาลัยจำลองขนาดกลาง 5 แผนกวิชาชีพ 25 กลุ่มเรียน',
+    description: 'ข้อมูลจำลองวิทยาลัยการอาชีพขนาดกลาง: การบัญชี ช่างยนต์ คอมพิวเตอร์ธุรกิจ ช่างไฟฟ้ากำลัง ช่างเชื่อมโลหะ + สามัญสัมพันธ์, 25 กลุ่มเรียน, ครู 50 คน, 34 ห้อง (รวมห้องปฏิบัติการ ห้องโรงฝึกงาน และโดมอเนกประสงค์)',
+    seed,
+    departments: [...MID_COLLEGE_DEPARTMENTS.map((code) => ({ code, name: DEPARTMENTS[code]!.name })), GEN_DEPT],
+    buildings: [
+      { code: '1', name: 'อาคาร 1 อาคารเรียนรวม' },
+      { code: '2', name: 'อาคาร 2 อาคารพาณิชยกรรม' },
+      { code: '3', name: 'อาคาร 3 อาคารคอมพิวเตอร์' },
+      { code: '4', name: 'อาคาร 4 อาคารช่างอุตสาหกรรม' },
+      { code: '5', name: 'อาคาร 5 หอประชุมและโดมอเนกประสงค์' },
+    ],
+    rooms,
+    teachers,
+    groups,
+    coreEligibleCount: 3,
+    // No combined classes: a combined group would not fit the 40-seat labs after import.
+    combineSize: 1,
+  });
+}
+
 export const SCENARIO_BUILDERS = { Q01: buildQ01, Q21: buildQ21 } as const;
 export type ScenarioCode = keyof typeof SCENARIO_BUILDERS;
 
@@ -1153,13 +1256,18 @@ export function scenarioToDataset7Files(scenario: ScenarioDataset): Record<Datas
       ]),
     ),
     register: toCsv(
-      ['offering_code', 'subject_code', 'group_code', 'periods_per_week'],
-      t.course_offerings.map((o, i) => [
-        `R${pad(i + 1, 4)}`,
-        subjectCode.get(o.subjectId),
-        (groupsByOffering.get(o.id) ?? []).join(';'),
-        o.periodsPerWeek,
-      ]),
+      ['offering_code', 'subject_code', 'group_code', 'periods_per_week', 'teacher_code'],
+      t.course_offerings.map((o, i) => {
+        // The one assigned teacher (whole-group offerings); split/team offerings leave it to teach.csv.
+        const ots = t.offering_teachers.filter((ot) => ot.offeringId === o.id);
+        return [
+          `R${pad(i + 1, 4)}`,
+          subjectCode.get(o.subjectId),
+          (groupsByOffering.get(o.id) ?? []).join(';'),
+          o.periodsPerWeek,
+          ots.length === 1 && ots[0]!.subgroupCode === null ? staffCode.get(ots[0]!.staffId) : '',
+        ];
+      }),
     ),
     subject: toCsv(
       ['subject_code', 'subject_name', 'theory_hours', 'practice_hours', 'credits', 'room_type', 'consecutive', 'category'],
@@ -1175,13 +1283,14 @@ export function scenarioToDataset7Files(scenario: ScenarioDataset): Record<Datas
       ]),
     ),
     teacher: toCsv(
-      ['teacher_code', 'full_name', 'department', 'max_weekly_periods', 'unavailable_slots'],
+      ['teacher_code', 'full_name', 'department', 'max_weekly_periods', 'unavailable_slots', 'position'],
       t.staff.map((s) => [
         s.employeeCode,
         s.fullName,
         s.departmentId ? deptCode.get(s.departmentId) : '',
         s.maxWeeklyPeriods,
         slotsCell(s.unavailableSlots),
+        s.position ?? '',
       ]),
     ),
     teach: toCsv(

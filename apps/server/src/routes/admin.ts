@@ -157,6 +157,20 @@ export function registerAdminRoutes(router: Router, strParam: (v: string | strin
     }
   });
 
+  // Names only (no private data) for the staff-list page: students and the academic office.
+  router.get('/directory/list', async (req: Request, res: Response) => {
+    if (!req.user || req.user.isPublicGuest || !['admin', 'scheduler'].includes(req.user.role)) {
+      return void fail(res, new Error('เฉพาะผู้ดูแลระบบหรือฝ่ายวิชาการเท่านั้น'), 403);
+    }
+    const kind = req.query.kind === 'academic' ? 'academic' : 'student';
+    try {
+      const people = await listDirectory(kind);
+      res.json({ people: people.map((p) => ({ code: p.code, fullName: p.fullName, groupCode: p.groupCode, position: p.position })) });
+    } catch (e) {
+      fail(res, e, 500);
+    }
+  });
+
   router.put('/admin/directory/:code', async (req: Request, res: Response) => {
     if (!(await adminOnly(req, res))) return;
     const code = strParam(req.params.code);

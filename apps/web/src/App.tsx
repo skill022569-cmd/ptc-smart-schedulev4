@@ -19,7 +19,6 @@ import {
   LogOut,
   Menu,
   MessageSquareWarning,
-  PlayCircle,
   Users,
   X,
 } from 'lucide-react';
@@ -33,7 +32,6 @@ import { NoticeSections, PrivacyPage } from './pages/PrivacyPage';
 import type { AuthSession } from './types/ui';
 
 const ImportPage = lazy(() => import('./pages/ImportPage').then((m) => ({ default: m.ImportPage })));
-const RunCenterPage = lazy(() => import('./pages/RunCenterPage').then((m) => ({ default: m.RunCenterPage })));
 const TimetableViewsPage = lazy(() => import('./pages/TimetableViewsPage').then((m) => ({ default: m.TimetableViewsPage })));
 const ApprovalsPage = lazy(() => import('./pages/ApprovalsPage').then((m) => ({ default: m.ApprovalsPage })));
 const IssueReportPage = lazy(() => import('./pages/IssueReportPage').then((m) => ({ default: m.IssueReportPage })));
@@ -65,7 +63,6 @@ const NAV_SECTIONS: Array<{ title: string; items: NavItem[] }> = [
     title: 'ข้อมูล & ประมวลผล AI',
     items: [
       { id: 'import', label: 'นำเข้าข้อมูลครู ห้อง วิชา', icon: <FileSpreadsheet className="h-4 w-4" /> },
-      { id: 'runs', label: 'จัดตารางอัตโนมัติ', icon: <PlayCircle className="h-4 w-4" /> },
     ],
   },
   {
@@ -158,7 +155,6 @@ export function App() {
   useEffect(() => {
     const timer = setTimeout(() => {
       api.prefetchTab('quality', profile);
-      api.prefetchTab('runs', profile);
     }, 400);
     return () => clearTimeout(timer);
   }, [profile]);
@@ -273,9 +269,7 @@ export function App() {
     const scopeKey = `${page}-${effectiveRole}`;
     switch (page) {
       case 'import':
-        return <ImportPage key={scopeKey} onCommitted={onMutated} />;
-      case 'runs':
-        return <RunCenterPage key={scopeKey} profile={profile} onCompleted={onMutated} />;
+        return <ImportPage key={scopeKey} profile={profile} onCommitted={onMutated} />;
       case 'views':
         return <TimetableViewsPage key={`${scopeKey}-${viewTarget?.id ?? ''}`} profile={profile} initial={viewTarget} />;
       case 'issues':

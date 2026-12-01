@@ -2,7 +2,7 @@
  * Pure conversion of a parsed 7-CSV bundle into scenario tables (no DB), shared by
  * `commitDataset7ToDb` and the end-to-end test.
  */
-import { stableId } from '../../db/scenario-builder';
+import { splitPatternFor, stableId } from '../../db/scenario-builder';
 import { HOMEROOM_SUBJECT_CODE, HOMEROOM_SUBJECT_NAME, SCHOOL_LUNCH_PERIOD, isHomeroomSubject, roomTypeLabelTh } from '@ptc/shared';
 import type {
   CourseOffering,
@@ -64,7 +64,8 @@ export function buildDataset7Tables(bundle: Dataset7Bundle, scope: string) {
   const ensureDept = (code: string | null) => {
     const c = code || 'GEN';
     if (!deptMap.has(c)) {
-      deptMap.set(c, { id: stableId(scope, 'dept', c), code: c, name: `แผนกวิชา ${c}` });
+      // A Thai division name (ฝ่าย…/งาน…/แผนกวิชา…) is kept as is; a bare code or field becomes แผนกวิชา <x>.
+      deptMap.set(c, { id: stableId(scope, 'dept', c), code: c, name: /^(ฝ่าย|งาน|แผนกวิชา)/.test(c) ? c : `แผนกวิชา ${c}` });
     }
     return deptMap.get(c)!.id;
   };
@@ -97,7 +98,8 @@ export function buildDataset7Tables(bundle: Dataset7Bundle, scope: string) {
     buildingId: ensureBuilding(r.buildingCode),
     roomTypeId: ensureRt(r.roomType),
     capacity: r.capacity,
-    allowMultiGroup: r.roomType === 'activity_yard',
+    // Shared spaces hold several groups at once (activity yard, the college dome).
+    allowMultiGroup: r.roomType === 'activity_yard' || r.roomType === 'dome',
     features: null,
     unavailableSlots: null,
   }));
@@ -107,7 +109,7 @@ export function buildDataset7Tables(bundle: Dataset7Bundle, scope: string) {
     employeeCode: t.teacherCode,
     fullName: t.fullName,
     departmentId: ensureDept(t.departmentCode),
-    position: 'ครูผู้สอน',
+    position: t.position ?? 'ครูผู้สอน',
     staffType: 'teacher',
     phoneEncrypted: null,
     maxDailyPeriods: 6,
@@ -145,7 +147,7 @@ export function buildDataset7Tables(bundle: Dataset7Bundle, scope: string) {
     credits: s.credits,
     category: s.category ?? 'core',
     requiredRoomTypeId: s.requiredRoomType ? ensureRt(s.requiredRoomType) : null,
-    defaultSplit: [Math.max(1, s.theoryHours + s.practiceHours)],
+    defaultSplit: splitPatternFor(Math.max(1, s.theoryHours + s.practiceHours), s.mustBeConsecutive, s.practiceHours),
     mustBeConsecutive: s.mustBeConsecutive,
     timePreference: 'any',
   }));
@@ -166,7 +168,8 @@ export function buildDataset7Tables(bundle: Dataset7Bundle, scope: string) {
       subjectId: subj.id,
       offeringType: reg.groupCodes.length > 1 ? 'combined' : 'regular',
       periodsPerWeek: ppw,
-      splitPattern: [ppw],
+      // Same weekly blocks as the subject when the register keeps its hours; otherwise one block per the rule.
+      splitPattern: splitPatternFor(ppw, Boolean(subj.mustBeConsecutive), subj.practiceHours ?? 0),
       roomTypeId: subj.requiredRoomTypeId,
       sectionNo: reg.sectionNo,
       maxStudents: null,

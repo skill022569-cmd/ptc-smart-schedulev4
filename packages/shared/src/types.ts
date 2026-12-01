@@ -643,6 +643,8 @@ export interface TeacherCsvRow extends CsvRowMeta {
   departmentCode: string | null;
   maxWeeklyPeriods: number | null;
   unavailableSlots: SlotRef[];
+  /** ตำแหน่ง, e.g. ผู้อำนวยการ / ครูชำนาญการ / เจ้าหน้าที่งานทะเบียน (optional column). */
+  position: string | null;
 }
 
 /** `teach.csv` — teacher × subject eligibility (optionally limited to one group). */

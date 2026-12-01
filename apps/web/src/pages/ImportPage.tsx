@@ -1,7 +1,11 @@
 import { useState } from 'react';
-import { AlertCircle, CheckCircle2, Database, Download, FileSpreadsheet, Upload } from 'lucide-react';
+import { AlertCircle, Bot, CheckCircle2, Database, Download, Play, Upload } from 'lucide-react';
 import { api } from '../lib/api';
-import type { Dataset7ValidationResult } from '../types/ui';
+import type { Dataset7ValidationResult, RunResponse } from '../types/ui';
+
+/** Fixed seed and rounds: the same data always gives the same timetable (requirement 1.4). */
+const SEED = 2026;
+const ITERATIONS = 12;
 
 const FILE_KEYS = ['timeslot', 'student_group', 'register', 'subject', 'teacher', 'teach', 'room'] as const;
 /** What each of the 7 files holds, in Thai (the file name stays for people preparing the CSV). */
@@ -24,29 +28,15 @@ const saveCsv = (name: string, text: string) => {
   setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
 };
 
-export function ImportPage({ onCommitted }: { onCommitted: () => void }) {
+export function ImportPage({ profile, onCommitted }: { profile: string; onCommitted: () => void }) {
   const [files, setFiles] = useState<Record<string, string>>({});
-  const [mappingText, setMappingText] = useState('');
-  const [showMapping, setShowMapping] = useState(false);
+  /** Students / academic-office sheets of the workbook, loaded into the people directory after the commit. */
+  const [people, setPeople] = useState<{ student?: string; academic?: string }>({});
+  const [run, setRun] = useState<RunResponse | null>(null);
+  const [running, setRunning] = useState(false);
   const [validation, setValidation] = useState<Dataset7ValidationResult | null>(null);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
-
-  const loadSample = async (set: 'small' | 'full') => {
-    setStatus(set === 'full' ? 'กำลังโหลดข้อมูลตัวอย่างทั้งวิทยาลัย (10 แผนก 60 กลุ่มเรียน 120 ครู 70 ห้อง)...' : 'กำลังโหลดข้อมูลตัวอย่าง 1 แผนก...');
-    setError('');
-    try {
-      const res = await api.importTemplates(set);
-      setFiles(res.files);
-      setMappingText(JSON.stringify(res.defaultMapping, null, 2));
-      const prev = await api.importPreview(res.files);
-      setValidation(prev.validation);
-      setStatus(`โหลดและตรวจข้อมูลตัวอย่าง${set === 'full' ? 'ทั้งวิทยาลัย' : ' 1 แผนก'} ครบ 7 ไฟล์แล้ว — ดาวน์โหลดแต่ละไฟล์ไปเปิดใน Excel ได้ที่การ์ดด้านล่าง`);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-      setStatus('');
-    }
-  };
 
   /** One Excel workbook with a sheet per file replaces what is loaded, then is checked straight away. */
   const importExcel = async (file: File | undefined) => {
@@ -59,6 +49,7 @@ export function ImportPage({ onCommitted }: { onCommitted: () => void }) {
       for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
       const res = await api.importExcel(btoa(bin));
       setFiles(res.files);
+      setPeople(res.people ?? {});
       const prev = await api.importPreview(res.files);
       setValidation(prev.validation);
       const found = Object.keys(res.files).length;
@@ -69,13 +60,6 @@ export function ImportPage({ onCommitted }: { onCommitted: () => void }) {
     }
   };
   const loadedCount = FILE_KEYS.filter((k) => files[`${k}.csv`] ?? files[k]).length;
-  const exportExcel = () => {
-    setError('');
-    void api.exportImportExcel(Object.fromEntries(FILE_KEYS.flatMap((k) => (files[`${k}.csv`] ?? files[k] ? [[k, files[`${k}.csv`] ?? files[k]!]] : [])))).catch((e) =>
-      setError(e instanceof Error ? e.message : String(e)),
-    );
-  };
-
   const handleFileUpload = async (key: string, file: File | undefined) => {
     if (!file) return;
     const text = await file.text();
@@ -87,8 +71,7 @@ export function ImportPage({ onCommitted }: { onCommitted: () => void }) {
     setStatus('กำลังตรวจความสัมพันธ์ข้ามไฟล์ (Data Check)...');
     setError('');
     try {
-      const mapping = mappingText.trim() ? (JSON.parse(mappingText) as Record<string, Record<string, string[]>>) : undefined;
-      const res = await api.importPreview(files, mapping);
+      const res = await api.importPreview(files);
       setValidation(res.validation);
       setStatus('');
     } catch (e) {
@@ -101,13 +84,37 @@ export function ImportPage({ onCommitted }: { onCommitted: () => void }) {
     setStatus('กำลังบันทึกข้อมูล 7 ไฟล์ลงฐานข้อมูล TiDB...');
     setError('');
     try {
-      const mapping = mappingText.trim() ? (JSON.parse(mappingText) as Record<string, Record<string, string[]>>) : undefined;
-      await api.importCommit(files, mapping, false);
-      setStatus('นำเข้าข้อมูลลงฐานข้อมูล TiDB สำเร็จ!');
+      await api.importCommit(files, undefined, false);
+      // Students and the academic office (optional workbook sheets) go to the people directory.
+      const loaded: string[] = [];
+      for (const kind of ['student', 'academic'] as const) {
+        const csv = people[kind];
+        if (!csv) continue;
+        try {
+          const r = await api.importDirectory(kind, csv);
+          loaded.push(`${kind === 'student' ? 'นักเรียน' : 'ฝ่ายวิชาการ'} ${r.count.toLocaleString('th-TH')} คน`);
+        } catch (e) {
+          loaded.push(`${kind === 'student' ? 'นักเรียน' : 'ฝ่ายวิชาการ'}: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
+      setStatus(`นำเข้าข้อมูลสำเร็จ${loaded.length ? ` · รายชื่อ${loaded.join(' · ')}` : ''} — กด "เริ่มจัดตาราง" ด้านล่างได้เลย`);
       onCommitted();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setStatus('');
+    }
+  };
+
+  const startRun = async () => {
+    setRunning(true);
+    setError('');
+    try {
+      setRun(await api.runSolver({ algorithm: 'csp_ga', profileName: profile, seed: SEED, maxIterations: ITERATIONS, timeLimitSec: 45 }));
+      onCommitted();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setRunning(false);
     }
   };
 
@@ -119,12 +126,6 @@ export function ImportPage({ onCommitted }: { onCommitted: () => void }) {
           <p className="text-sm text-slate-500">ข้อมูล 7 ชุดที่ใช้จัดตาราง (ไฟล์ .csv หรือ Excel ไฟล์เดียว 7 ชีต) · ระบบตรวจว่าข้อมูลครบและเชื่อมกันถูกต้องก่อนบันทึก</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button onClick={() => void loadSample('small')} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50" title="แผนกเทคโนโลยีสารสนเทศ 4 กลุ่มเรียน 8 ครู 6 ห้อง">
-            <FileSpreadsheet className="h-4 w-4 text-emerald-600" /> ตัวอย่าง 1 แผนก
-          </button>
-          <button onClick={() => void loadSample('full')} className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-100" title="10 แผนก 60 กลุ่มเรียน 120 ครู 70 ห้อง 223 วิชา">
-            <FileSpreadsheet className="h-4 w-4" /> ตัวอย่างทั้งวิทยาลัย
-          </button>
           <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800" title="ไฟล์ .xlsx ที่มี 7 ชีต ชื่อชีตตามไฟล์ เช่น teacher, room">
             <Upload className="h-4 w-4" /> นำเข้าไฟล์ Excel
             <input
@@ -138,17 +139,6 @@ export function ImportPage({ onCommitted }: { onCommitted: () => void }) {
               }}
             />
           </label>
-          <button
-            onClick={exportExcel}
-            disabled={loadedCount === 0}
-            title={loadedCount === 0 ? 'โหลดตัวอย่างหรือเลือกไฟล์ก่อน' : 'ข้อมูลที่โหลดอยู่ทั้งหมดเป็นไฟล์ Excel เดียว (1 ชีตต่อ 1 ไฟล์)'}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-50"
-          >
-            <Download className="h-4 w-4 text-emerald-600" /> ดาวน์โหลดเป็น Excel
-          </button>
-          <button onClick={() => setShowMapping((v) => !v)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50">
-            {showMapping ? 'ซ่อน Column Mapping' : 'ตั้งค่า Column Mapping'}
-          </button>
         </div>
       </div>
 
@@ -191,18 +181,6 @@ export function ImportPage({ onCommitted }: { onCommitted: () => void }) {
           );
         })}
       </div>
-
-      {showMapping && (
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="mb-2 text-sm font-semibold text-slate-800">กำหนดชื่อคอลัมน์ (Column Mapping JSON)</div>
-          <textarea
-            value={mappingText}
-            onChange={(e) => setMappingText(e.target.value)}
-            rows={10}
-            className="w-full rounded-lg border border-slate-300 font-mono text-xs p-3"
-          />
-        </div>
-      )}
 
       <div className="flex flex-wrap gap-3">
         <button onClick={() => void runPreview()} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800">
@@ -259,6 +237,40 @@ export function ImportPage({ onCommitted }: { onCommitted: () => void }) {
           )}
         </div>
       )}
+      <section className="rounded-xl border border-slate-200 bg-white p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">จัดตารางเรียนอัตโนมัติ</h2>
+            <p className="text-sm text-slate-500">หลังนำเข้าข้อมูลแล้ว กดเพื่อให้ระบบจัดตารางเรียนทั้งวิทยาลัย · ข้อมูลเดิมได้ผลเหมือนเดิมทุกครั้ง</p>
+          </div>
+          <button
+            type="button"
+            disabled={running}
+            onClick={() => void startRun()}
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+          >
+            <Play className="h-4 w-4" /> {running ? 'กำลังจัดตาราง...' : 'เริ่มจัดตาราง'}
+          </button>
+        </div>
+        {run && (
+          <div className="mt-4 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex items-center gap-2 font-semibold text-slate-900">
+                <Bot className="h-5 w-5 text-indigo-600" /> {run.versionName}
+              </h3>
+              <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">
+                Hard: {run.report.hardCount} · {run.run.durationMs} ms
+              </span>
+            </div>
+            {run.agentLog.map((entry, idx) => (
+              <div key={idx} className="flex flex-col gap-1 rounded-lg bg-slate-50 px-3 py-2 text-sm sm:flex-row sm:items-center sm:gap-3">
+                <span className="w-24 shrink-0 font-mono text-xs font-bold uppercase text-indigo-700">{entry.agent}</span>
+                <span className="text-slate-800">{entry.message}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

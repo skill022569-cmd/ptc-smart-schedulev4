@@ -91,6 +91,7 @@ export const DEFAULT_COLUMN_MAPPING: Dataset7ColumnMapping = {
     teacherCode: ['teacher_code', 'teacher_id', 'employee_code', 'staff_code', 'code', 'id', 'รหัสครู', 'รหัสบุคลากร', 'รหัสพนักงาน'],
     fullName: ['full_name', 'teacher_name', 'name', 'ชื่อ-นามสกุล', 'ชื่อ-สกุล', 'ชื่อสกุล', 'ชื่อครู', 'ชื่อ'],
     departmentCode: DEPARTMENT_ALIASES,
+    position: ['position', 'title', 'ตำแหน่ง'],
     maxWeeklyPeriods: [
       'max_weekly_periods',
       'max_periods',
@@ -161,6 +162,7 @@ export const FIELD_LABELS_TH: Record<string, string> = {
   category: 'หมวดวิชา',
   fullName: 'ชื่อ-นามสกุล',
   maxWeeklyPeriods: 'คาบสูงสุดต่อสัปดาห์',
+  position: 'ตำแหน่ง',
   roomCode: 'รหัสห้อง',
   roomName: 'ชื่อห้อง',
   buildingCode: 'อาคาร',

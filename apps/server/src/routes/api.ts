@@ -1219,8 +1219,9 @@ export function createApiRouter(): Router {
   });
 
   router.put('/staff/:code/profile', async (req: Request, res: Response) => {
-    if (!['admin', 'scheduler', 'teacher'].includes(req.user?.role ?? '')) {
-      res.status(403).json({ error: 'บัญชีนี้แก้ไขโปรไฟล์ไม่ได้' });
+    // Staff profiles are maintained by the academic office (scheduler) and admins only.
+    if (!['admin', 'scheduler'].includes(req.user?.role ?? '')) {
+      res.status(403).json({ error: 'แก้ไขโปรไฟล์บุคลากรได้เฉพาะบัญชีฝ่ายวิชาการและผู้ดูแลระบบ' });
       return;
     }
     const text = (max: number) => z.string().max(max).nullable().optional();

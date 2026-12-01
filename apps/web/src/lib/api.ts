@@ -403,9 +403,6 @@ export const api = {
         case 'scenarios':
           void import('../pages/ScenariosPage');
           break;
-        case 'runs':
-          void import('../pages/RunCenterPage');
-          break;
         case 'quality':
           void import('../pages/QualitySummaryPage');
           break;
@@ -476,7 +473,7 @@ export const api = {
   exportImportExcel: (files: Record<string, string>) => downloadFile('/api/import/excel/export', 'ptc-import-7-files.xlsx', { files }),
   /** An .xlsx (base64) → the 7 files as CSV text. */
   importExcel: (data: string) =>
-    mutateRequest<{ files: Record<string, string>; ignored: string[] }>('/api/import/excel/import', { method: 'POST', body: JSON.stringify({ data }) }, true),
+    mutateRequest<{ files: Record<string, string>; people?: { student?: string; academic?: string }; ignored: string[] }>('/api/import/excel/import', { method: 'POST', body: JSON.stringify({ data }) }, true),
   importPreview: (files: Record<string, string>, mapping?: Record<string, Record<string, string[]>>) =>
     mutateRequest<{ validation: Dataset7ValidationResult }>(
       '/api/import/preview',
@@ -514,6 +511,8 @@ export const api = {
       `/api/schedule/${encodeURIComponent(versionId)}/items/${encodeURIComponent(itemId)}`,
       { method: 'PATCH', body: JSON.stringify(patch) },
     ),
+  directoryList: (kind: 'student' | 'academic') =>
+    cachedGet<{ people: Array<{ code: string; fullName: string; groupCode: string | null; position: string | null }> }>(`/api/directory/list?kind=${kind}`),
   staffCards: () =>
     cachedGet<{ profiles: Record<string, { nickname: string | null; expertise: string | null; education: string | null }> }>('/api/staff/cards'),
   setAdvisor: (groupId: string, staffId: string | null) =>

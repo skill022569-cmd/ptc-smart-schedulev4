@@ -624,6 +624,7 @@ function parseTeachers(table: CsvTable, columns: Columns<'teacher'>, issues: Dat
       departmentCode: r.text('departmentCode'),
       maxWeeklyPeriods,
       unavailableSlots,
+      position: r.text('position'),
     });
   }
   return rows;

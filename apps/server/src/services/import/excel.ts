@@ -1,6 +1,7 @@
 /**
  * The 7 import files as one Excel workbook (one sheet per file) and back, so data can be prepared in Excel.
  * Sheets are named "ชื่อไทย (key)"; on import a sheet is matched by that key, its bare key or its Thai name.
+ * Two optional extra sheets hold the people directory (students, academic office), loaded after the commit.
  */
 import ExcelJS from 'exceljs';
 import { parse } from 'csv-parse/sync';
@@ -16,40 +17,69 @@ export const SHEET_TH: Record<Dataset7FileKey, string> = {
   room: 'ห้องเรียน',
 };
 
+/** Optional people-directory sheets (not part of the 7 scheduling files). */
+export const PEOPLE_SHEET_TH = { student: 'นักเรียน', academic: 'ฝ่ายวิชาการ' } as const;
+export type PeopleSheetKey = keyof typeof PEOPLE_SHEET_TH;
+const PEOPLE_KEYS = Object.keys(PEOPLE_SHEET_TH) as PeopleSheetKey[];
+
 const csvCell = (s: string) => (/[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
 
+function addCsvSheet(wb: ExcelJS.Workbook, title: string, text: string): number {
+  const rows = parse(text.replace(/^﻿/, ''), { skip_empty_lines: true, relax_column_count: true }) as string[][];
+  const ws = wb.addWorksheet(title, { views: [{ state: 'frozen', ySplit: 1 }] });
+  for (const r of rows) ws.addRow(r.map(String));
+  ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+  ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF84181C' } };
+  ws.columns.forEach((c, i) => {
+    c.numFmt = '@';
+    c.width = Math.min(40, Math.max(10, ...rows.slice(0, 200).map((r) => (r[i] ?? '').length + 2)));
+  });
+  return rows.length - 1;
+}
+
 /** CSV text per file → .xlsx (every cell as text, so codes such as 001 keep their zeros). */
-export async function dataset7ToXlsx(files: Partial<Record<string, string>>): Promise<Buffer> {
+export async function dataset7ToXlsx(
+  files: Partial<Record<string, string>>,
+  people: Partial<Record<PeopleSheetKey, string>> = {},
+): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'PTC Smart Schedule';
   const guide = wb.addWorksheet('คำอธิบาย');
-  guide.columns = [{ width: 28 }, { width: 18 }, { width: 12 }];
+  guide.columns = [{ width: 28 }, { width: 26 }, { width: 12 }];
   guide.addRow(['ชีต', 'ไฟล์ CSV', 'จำนวนแถว']).font = { bold: true };
   for (const key of DATASET7_FILE_KEYS) {
     const text = files[key] ?? files[`${key}.csv`];
     if (!text) continue;
-    const rows = parse(text.replace(/^﻿/, ''), { skip_empty_lines: true, relax_column_count: true }) as string[][];
-    const ws = wb.addWorksheet(`${SHEET_TH[key]} (${key})`, { views: [{ state: 'frozen', ySplit: 1 }] });
-    for (const r of rows) ws.addRow(r.map(String));
-    ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF84181C' } };
-    ws.columns.forEach((c, i) => {
-      c.numFmt = '@';
-      c.width = Math.min(40, Math.max(10, ...rows.slice(0, 200).map((r) => (r[i] ?? '').length + 2)));
-    });
-    guide.addRow([`${SHEET_TH[key]} (${key})`, `${key}.csv`, rows.length - 1]);
+    const title = `${SHEET_TH[key]} (${key})`;
+    guide.addRow([title, `${key}.csv`, addCsvSheet(wb, title, text)]);
+  }
+  for (const key of PEOPLE_KEYS) {
+    const text = people[key];
+    if (!text) continue;
+    const title = `${PEOPLE_SHEET_TH[key]} (${key})`;
+    guide.addRow([title, 'รายชื่อ (ไม่ใช้จัดตาราง)', addCsvSheet(wb, title, text)]);
   }
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
+const parenKey = (name: string) => /\(([a-z_]+)\)\s*$/.exec(name.trim().toLowerCase())?.[1];
+
 const keyOfSheet = (name: string): Dataset7FileKey | undefined => {
   const n = name.trim().toLowerCase();
-  const inParens = /\(([a-z_]+)\)\s*$/.exec(n)?.[1];
+  const inParens = parenKey(name);
   return DATASET7_FILE_KEYS.find((k) => k === inParens || k === n || `${k}.csv` === n || SHEET_TH[k] === name.trim());
 };
 
-/** .xlsx → CSV text per file it contains (other sheets are ignored). */
-export async function xlsxToDataset7(data: Buffer): Promise<{ files: Partial<Record<Dataset7FileKey, string>>; ignored: string[] }> {
+const keyOfPeopleSheet = (name: string): PeopleSheetKey | undefined => {
+  const n = name.trim().toLowerCase();
+  const inParens = parenKey(name);
+  return PEOPLE_KEYS.find((k) => k === inParens || k === n || PEOPLE_SHEET_TH[k] === name.trim());
+};
+
+/** .xlsx → CSV text per file it contains, plus the optional people sheets (other sheets are ignored). */
+export async function xlsxToDataset7(
+  data: Buffer,
+): Promise<{ files: Partial<Record<Dataset7FileKey, string>>; people: Partial<Record<PeopleSheetKey, string>>; ignored: string[] }> {
   const wb = new ExcelJS.Workbook();
   try {
     await wb.xlsx.load(data as unknown as ArrayBuffer);
@@ -57,10 +87,12 @@ export async function xlsxToDataset7(data: Buffer): Promise<{ files: Partial<Rec
     throw new Error('อ่านไฟล์ Excel ไม่ได้ — ต้องเป็นไฟล์ .xlsx');
   }
   const files: Partial<Record<Dataset7FileKey, string>> = {};
+  const people: Partial<Record<PeopleSheetKey, string>> = {};
   const ignored: string[] = [];
   wb.eachSheet((ws) => {
     const key = keyOfSheet(ws.name);
-    if (!key) {
+    const personKey = key ? undefined : keyOfPeopleSheet(ws.name);
+    if (!key && !personKey) {
       if (ws.name !== 'คำอธิบาย') ignored.push(ws.name);
       return;
     }
@@ -70,10 +102,12 @@ export async function xlsxToDataset7(data: Buffer): Promise<{ files: Partial<Rec
       const cells = Array.from({ length: width }, (_, i) => row.getCell(i + 1).text.trim());
       if (cells.some(Boolean)) lines.push(cells.map(csvCell).join(','));
     });
-    if (lines.length > 0) files[key] = `${lines.join('\n')}\n`;
+    if (lines.length === 0) return;
+    if (key) files[key] = `${lines.join('\n')}\n`;
+    else if (personKey) people[personKey] = `${lines.join('\n')}\n`;
   });
   if (Object.keys(files).length === 0) {
-    throw new Error(`ไม่พบชีตข้อมูลในไฟล์ — ตั้งชื่อชีตเป็น ${DATASET7_FILE_KEYS.join(', ')} (ดาวน์โหลดไฟล์ Excel ตัวอย่างไปแก้ได้)`);
+    throw new Error(`ไม่พบชีตข้อมูลในไฟล์ — ตั้งชื่อชีตเป็น ${DATASET7_FILE_KEYS.join(', ')}`);
   }
-  return { files, ignored };
+  return { files, people, ignored };
 }

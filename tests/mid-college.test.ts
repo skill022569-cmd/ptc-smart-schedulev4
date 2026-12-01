@@ -1,0 +1,67 @@
+import { describe, expect, it } from 'vitest';
+import { createEvaluationContext } from '../packages/shared/src';
+import { buildMidCollege } from '../apps/server/src/db/scenario-builder';
+import { runAgenticPipeline } from '../apps/server/src/engine';
+
+describe('mid-size demo college (downloadable Excel workbook)', () => {
+  it('has every department, a homeroom advisor per group, and solves with Hard = 0 and nothing unplaced', () => {
+    const q = buildMidCollege();
+    expect(q.tables.student_groups).toHaveLength(25);
+    expect(q.tables.staff).toHaveLength(50);
+    expect(q.tables.student_groups.every((g) => g.advisorStaffId && g.lunchPeriod === 5)).toBe(true);
+    expect(q.tables.room_types.some((t) => t.code === 'dome')).toBe(true);
+
+    const ctx = createEvaluationContext({ ...q.tables, constraint_configs: [] }, { profileName: 'competition' });
+    const r = runAgenticPipeline({ ctx, algorithm: 'csp_ga', seed: 2026, maxIterations: 12, timeLimitSec: 45, versionId: 'ver:mid' });
+    expect(r.report.hardCount).toBe(0);
+    expect(r.qualitySummary.scheduleCompleteness.unplacedCount).toBe(0);
+  }, 120_000);
+});
+
+describe('demo-data/ptc-demo-college.xlsx round trip (what the import page does)', () => {
+  it('reads every sheet, passes Data Check, keeps positions and Thai departments, and schedules with Hard = 0', async () => {
+    const { buildDemoWorkbook } = await import('../apps/server/src/db/generate-demo-workbook');
+    const { xlsxToDataset7 } = await import('../apps/server/src/services/import/excel');
+    const { parseDataset7, validateDataset7 } = await import('../apps/server/src/services/import');
+    const { buildDataset7Tables } = await import('../apps/server/src/services/import/to-tables');
+
+    const { buffer } = await buildDemoWorkbook();
+    const book = await xlsxToDataset7(buffer);
+    expect(Object.keys(book.files).sort()).toEqual(['register', 'room', 'student_group', 'subject', 'teach', 'teacher', 'timeslot']);
+    expect(book.people.student?.split('\n')[0]).toBe('student_code,full_name,group_code');
+    expect(book.people.academic?.split('\n').filter(Boolean)).toHaveLength(5);
+
+    const bundle = parseDataset7(book.files);
+    const validation = validateDataset7(bundle);
+    expect(validation.issues.filter((i) => i.severity === 'error')).toEqual([]);
+
+    const t = buildDataset7Tables(bundle, 'demo');
+    expect(t.staff).toHaveLength(62);
+    expect(t.staff.find((s) => s.employeeCode === 'D001')?.position).toBe('ผู้อำนวยการวิทยาลัยการอาชีพโพนทอง');
+    expect(t.departments.map((d) => d.name)).toEqual(expect.arrayContaining(['ฝ่ายบริหาร', 'ฝ่ายวิชาการ', 'แผนกวิชา การบัญชี']));
+    expect(t.studentGroups.every((g) => g.advisorStaffId)).toBe(true);
+
+    const ctx = createEvaluationContext(
+      {
+        terms: [t.term],
+        time_slots: t.timeSlots,
+        departments: t.departments,
+        buildings: t.buildings,
+        room_types: t.roomTypes,
+        rooms: t.rooms,
+        staff: t.staff,
+        student_groups: t.studentGroups,
+        subjects: t.subjects,
+        course_offerings: t.offerings,
+        offering_groups: t.offeringGroups,
+        offering_teachers: t.offeringTeachers,
+        teacher_subject_eligibility: t.eligibilities,
+        constraint_configs: [],
+      },
+      { profileName: 'competition' },
+    );
+    const r = runAgenticPipeline({ ctx, algorithm: 'csp_ga', seed: 2026, maxIterations: 12, timeLimitSec: 45, versionId: 'ver:demo' });
+    expect(r.report.hardViolations.map((v) => v.messageTh)).toEqual([]);
+    expect(r.qualitySummary.scheduleCompleteness.unplacedCount).toBe(0);
+  }, 120_000);
+});

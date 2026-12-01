@@ -30,6 +30,7 @@ export function StaffPage({
   const [q, setQ] = useState('');
   const [dept, setDept] = useState('');
   const canManage = role === 'admin' || role === 'scheduler';
+  const [tab, setTab] = useState<'staff' | 'students'>('staff');
 
   const reload = (force = false) => api.scheduleLatest(profile, force).then(setData, (e) => setErr(e instanceof Error ? e.message : 'โหลดข้อมูลไม่สำเร็จ'));
   useEffect(() => {
@@ -93,6 +94,30 @@ export function StaffPage({
         </p>
       </div>
 
+      {canManage && (
+        <div role="tablist" aria-label="ประเภทรายชื่อ" className="flex w-fit rounded-lg bg-slate-100 p-1 text-sm font-semibold">
+          {([
+            ['staff', `บุคลากรทุกฝ่าย (${rows.length})`],
+            ['students', 'นักเรียน'],
+          ] as const).map(([k, label]) => (
+            <button
+              key={k}
+              type="button"
+              role="tab"
+              aria-selected={tab === k}
+              onClick={() => setTab(k)}
+              className={`rounded-md px-4 py-1.5 transition ${tab === k ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {tab === 'students' && canManage ? (
+        <StudentDirectory groups={data.context.studentGroups} />
+      ) : (
+      <>
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap gap-2" role="group" aria-label="กรองตามแผนก">
           {['', ...chips].map((c) => (
@@ -192,6 +217,8 @@ export function StaffPage({
       {shown.length === 0 && <p className="rounded-xl border border-slate-200 bg-white px-4 py-8 text-center text-slate-400">ไม่พบบุคลากรที่ตรงกับคำค้น</p>}
 
       <GroupAdvisors data={data} canManage={canManage} onSaved={() => void reload(true)} />
+      </>
+      )}
 
       {openId &&
         (() => {
@@ -201,7 +228,7 @@ export function StaffPage({
               staff={s}
               deptName={s.dept}
               ctx={data.context}
-              canEdit={role === 'admin' || role === 'scheduler' || role === 'teacher'}
+              canEdit={role === 'admin' || role === 'scheduler'}
               onClose={() => setOpenId(null)}
             />
           ) : null;
@@ -290,5 +317,70 @@ function GroupAdvisors({ data, canManage, onSaved }: { data: ScheduleWorkspacePa
         </table>
       </div>
     </section>
+  );
+}
+
+/** Students from the people directory (loaded with the workbook's นักเรียน sheet), by group. */
+function StudentDirectory({ groups }: { groups: ScheduleWorkspacePayload['context']['studentGroups'] }) {
+  const [people, setPeople] = useState<Array<{ code: string; fullName: string; groupCode: string | null }> | null>(null);
+  const [err, setErr] = useState('');
+  const [group, setGroup] = useState('');
+  const [q, setQ] = useState('');
+  useEffect(() => {
+    api.directoryList('student').then((r) => setPeople(r.people), (e) => setErr(e instanceof Error ? e.message : String(e)));
+  }, []);
+  if (err) return <div className="rounded-xl border border-rose-200 bg-white p-6 text-sm text-rose-700">{err}</div>;
+  if (!people) return <PageSkeleton cards={1} />;
+
+  const codes = [...groups].map((g) => g.groupCode).sort((a, b) => a.localeCompare(b, 'th'));
+  const advisorOf = new Map(groups.map((g) => [g.groupCode, g.advisorStaffId]));
+  const needle = q.trim().toLowerCase();
+  const shown = people.filter((p) => (!group || p.groupCode === group) && (!needle || `${p.code} ${p.fullName}`.toLowerCase().includes(needle)));
+  const byGroup = new Map<string, typeof shown>();
+  for (const p of shown) byGroup.set(p.groupCode ?? '-', [...(byGroup.get(p.groupCode ?? '-') ?? []), p]);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <select value={group} onChange={(e) => setGroup(e.target.value)} aria-label="เลือกกลุ่มเรียน" className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm lg:w-72">
+          <option value="">ทุกกลุ่มเรียน ({people.length.toLocaleString('th-TH')} คน)</option>
+          {codes.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+        <label className="relative w-full lg:w-80">
+          <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="ค้นหารหัสหรือชื่อนักเรียน" aria-label="ค้นหานักเรียน" className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm" />
+        </label>
+      </div>
+      {people.length === 0 && (
+        <p className="rounded-xl border border-slate-200 bg-white px-4 py-8 text-center text-slate-500">
+          ยังไม่มีรายชื่อนักเรียน — นำเข้าไฟล์ Excel ที่มีชีต "นักเรียน (student)" ในหน้านำเข้าข้อมูล
+        </p>
+      )}
+      <div className="grid gap-4 lg:grid-cols-2">
+        {[...byGroup.entries()]
+          .sort((a, b) => a[0].localeCompare(b[0], 'th'))
+          .map(([code, list]) => (
+            <section key={code} className="rounded-xl border border-slate-200 bg-white">
+              <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5">
+                <h2 className="font-bold text-slate-900">{code}</h2>
+                <span className="text-xs text-slate-500">{list.length} คน · ครูที่ปรึกษา {advisorOf.get(code) ? 'มีแล้ว' : 'ยังไม่กำหนด'}</span>
+              </div>
+              <ol className="max-h-72 divide-y divide-slate-100 overflow-y-auto text-sm">
+                {list.map((p, i) => (
+                  <li key={p.code} className="flex items-center gap-3 px-4 py-1.5">
+                    <span className="w-6 text-right text-xs text-slate-400">{i + 1}</span>
+                    <span className="font-mono text-xs text-slate-500">{p.code}</span>
+                    <span className="text-slate-800">{p.fullName}</span>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          ))}
+      </div>
+    </div>
   );
 }
