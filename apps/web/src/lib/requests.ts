@@ -30,6 +30,11 @@ export function describeRequest(ctx: ScheduleWorkspacePayload['context'], r: Cha
     return s && d ? `${s.subjectCode} ${s.subjectName} (${DAY_SHORT[dayOfWeekOf(d.date)]} ${thDate(d.date)})` : 'คาบเรียน';
   };
   const inRoom = r.payload.roomId ? ` ที่ ${roomLabelOf(ctx, r.payload.roomId)}` : '';
+  if (r.kind === 'delete_offering') {
+    const off = ctx.offerings.find((o) => o.id === r.payload.offeringId);
+    const s = off && ctx.subjects.find((x) => x.id === off.subjectId);
+    return s ? `ลบวิชา ${s.subjectCode} ${s.subjectName} ออกจากตาราง` : 'ลบวิชาออกจากตาราง (วิชานี้ถูกลบแล้ว)';
+  }
   if (r.kind === 'swap_week') return `สลับ ${occOf(r.payload.a)} ⇄ ${occOf(r.payload.b)}`;
   const dated = r.payload.itemId && r.payload.date ? { itemId: r.payload.itemId, date: r.payload.date } : undefined;
   if (r.kind === 'cancel_week') return `งดสอน ${occOf(dated)}`;

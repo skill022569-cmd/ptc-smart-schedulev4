@@ -100,6 +100,7 @@ export function TimetableViewsPage({ profile }: { profile: string }) {
   const studentGapTotal = data.report.softPenalties.find((s) => s.code === 'S01')?.rawPenalty ?? 0;
   const teacherGapTotal = data.report.softPenalties.find((s) => s.code === 'S08')?.rawPenalty ?? 0;
   const vId = data.version?.id;
+  const save = (url: string, name: string) => void api.download(url, name).catch((e) => window.alert(e instanceof Error ? e.message : String(e)));
 
   return (
     <div className="space-y-5">
@@ -112,22 +113,23 @@ export function TimetableViewsPage({ profile }: { profile: string }) {
         </div>
         {vId && (
           <div className="flex flex-wrap gap-2">
-            <a
-              href={api.exportUrl(vId, 'output')}
+            <button
+              type="button"
+              onClick={() => save(api.exportUrl(vId, 'output'), 'output.csv')}
               title="ไฟล์ผลลัพธ์ตามรูปแบบกรรมการ: group_id,timeslot_id,day,period,subject_id,teacher_id,room_id"
               className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-700 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-800"
             >
               <Download className="h-3.5 w-3.5" /> output.csv (ส่งกรรมการ)
-            </a>
-            <a href={api.exportUrl(vId, 'csv', view, targetId)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+            </button>
+            <button type="button" onClick={() => save(api.exportUrl(vId, 'csv', view, targetId), 'ptc-timetable.csv')} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
               <Download className="h-3.5 w-3.5" /> CSV (ภาษาไทย)
-            </a>
-            <a href={api.exportUrl(vId, 'excel', view, targetId)} className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100">
+            </button>
+            <button type="button" onClick={() => save(api.exportUrl(vId, 'excel', view, targetId), 'ptc-timetable.xlsx')} className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100">
               <Download className="h-3.5 w-3.5" /> Excel (.xlsx)
-            </a>
-            <a href={api.exportUrl(vId, 'pdf', view, targetId)} className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white hover:bg-rose-700">
+            </button>
+            <button type="button" onClick={() => save(api.exportUrl(vId, 'pdf', view, targetId), 'ptc-timetable.pdf')} className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white hover:bg-rose-700">
               <Download className="h-3.5 w-3.5" /> PDF (Sarabun)
-            </a>
+            </button>
           </div>
         )}
       </div>

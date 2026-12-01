@@ -1,14 +1,18 @@
 import { randomUUID } from 'node:crypto';
+import { eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ScheduleEvaluationContext } from '@ptc/shared';
 import { db } from '../db/client';
 import {
   auditLogs,
   courseOfferings,
+  electiveEnrollments,
   offeringGroups,
   offeringTeachers,
+  scheduleExceptions,
   scheduleItems,
   scheduleItemTeachers,
+  slotOccupancy,
   subjects,
   teacherSubjectEligibility,
 } from '../db/schema';
@@ -114,6 +118,45 @@ export async function addSubject(
   });
   invalidateWorkspaceCache();
   return { subjectId, offeringId, itemId };
+}
+
+/**
+ * Take one subject offering (a subject taught to its groups this term) out of every timetable version, with its
+ * dated changes, occupancy and teacher links. The subject itself stays in the catalogue so it can be offered again.
+ */
+export async function deleteOffering(offeringId: string, actorId: string | null, dryRun = false): Promise<{ subjectCode: string }> {
+  const [o] = await db
+    .select({ id: courseOfferings.id, code: subjects.subjectCode, name: subjects.subjectName })
+    .from(courseOfferings)
+    .innerJoin(subjects, eq(subjects.id, courseOfferings.subjectId))
+    .where(eq(courseOfferings.id, offeringId))
+    .limit(1);
+  if (!o) throw new Error('ไม่พบวิชานี้ในตาราง (อาจถูกลบไปแล้ว)');
+  if (dryRun) return { subjectCode: o.code };
+  await db.transaction(async (tx) => {
+    const items = (await tx.select({ id: scheduleItems.id }).from(scheduleItems).where(eq(scheduleItems.offeringId, offeringId))).map((r) => r.id);
+    if (items.length) {
+      await tx.delete(slotOccupancy).where(inArray(slotOccupancy.itemId, items));
+      await tx.delete(scheduleItemTeachers).where(inArray(scheduleItemTeachers.itemId, items));
+      await tx.delete(scheduleExceptions).where(inArray(scheduleExceptions.itemId, items));
+      await tx.delete(scheduleItems).where(inArray(scheduleItems.id, items));
+    }
+    await tx.update(electiveEnrollments).set({ offeringId: null }).where(eq(electiveEnrollments.offeringId, offeringId));
+    await tx.delete(offeringGroups).where(eq(offeringGroups.offeringId, offeringId));
+    await tx.delete(offeringTeachers).where(eq(offeringTeachers.offeringId, offeringId));
+    await tx.delete(courseOfferings).where(eq(courseOfferings.id, offeringId));
+    await tx.insert(auditLogs).values({
+      id: randomUUID(),
+      accountId: safeUuid(actorId),
+      action: 'delete_offering',
+      entity: 'course_offerings',
+      entityId: offeringId,
+      beforeData: { subjectCode: o.code, subjectName: o.name, items: items.length },
+      afterData: null,
+    });
+  });
+  invalidateWorkspaceCache();
+  return { subjectCode: o.code };
 }
 
 function mostCommon(xs: number[]): number | undefined {

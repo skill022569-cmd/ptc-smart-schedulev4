@@ -14,8 +14,8 @@ import {
   ClipboardCheck,
   Database,
   FileSpreadsheet,
+  Eye,
   LayoutDashboard,
-  LogIn,
   LogOut,
   Menu,
   MessageSquareWarning,
@@ -28,6 +28,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { PageSkeleton } from './components/PageSkeleton';
 import { api, getDemoRole, getDemoStaff, getStoredToken, invalidateApiCache, setDemoRole, setStoredToken } from './lib/api';
 import { DashboardPage } from './pages/DashboardPage';
+import { LoginPage } from './pages/LoginPage';
 import { NoticeSections, PrivacyPage } from './pages/PrivacyPage';
 import type { AuthSession } from './types/ui';
 
@@ -48,11 +49,11 @@ interface NavItem {
   icon: ReactNode;
 }
 
-/** Menus each role sees; admin sees everything except the teachers' report/leave form, scheduler also not the data import. */
+/** Menus each role sees; the admin sees everything except the teachers' report/leave form. */
 const ROLE_MENUS: Partial<Record<AccountRole, string[]>> = {
+  scheduler: ['dashboard', 'weekly', 'views', 'approvals', 'staff', 'subjects', 'privacy'],
   teacher: ['dashboard', 'weekly', 'views', 'staff', 'issues', 'privacy'],
   student: ['weekly', 'privacy'],
-  viewer: ['dashboard', 'weekly', 'views', 'staff', 'privacy'],
 };
 
 const NAV_SECTIONS: Array<{ title: string; items: NavItem[] }> = [
@@ -95,14 +96,8 @@ const ROLE_LABELS: Record<AccountRole, string> = {
   viewer: 'ผู้เยี่ยมชม',
 };
 
-const PROFILES: Array<{ value: string; label: string }> = [
-  { value: 'competition', label: 'Competition (กติกาแข่ง)' },
-  { value: 'default', label: 'Default (มาตรฐาน)' },
-  { value: 'teacher_first', label: 'Teacher First (เน้นครู)' },
-  { value: 'room_first', label: 'Room First (เน้นห้อง)' },
-];
-
-const ROLES: AccountRole[] = ['admin', 'scheduler', 'teacher', 'student', 'viewer'];
+/** Views an admin account can switch to (to check what each role sees). */
+const VIEW_AS: AccountRole[] = ['admin', 'scheduler', 'teacher', 'student'];
 
 export function App() {
   const [activeTab, setActiveTab] = useState<string>('dashboard');
@@ -115,12 +110,11 @@ export function App() {
     ok: boolean;
     database: string;
     tableCount: number;
-    publicDemoMode: boolean;
   } | null>(null);
   const [healthError, setHealthError] = useState('');
   const [session, setSession] = useState<AuthSession | null>(null);
-
-  const [loginOpen, setLoginOpen] = useState(false);
+  /** False until the stored login has been checked (avoids flashing the login page). */
+  const [ready, setReady] = useState(() => !getStoredToken());
   const [pwOpen, setPwOpen] = useState(false);
   const [pwForm, setPwForm] = useState({ current: '', next: '', again: '' });
   const [pwMsg, setPwMsg] = useState('');
@@ -139,17 +133,17 @@ export function App() {
       setPwBusy(false);
     }
   };
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [loginBusy, setLoginBusy] = useState(false);
-  const [loginError, setLoginError] = useState('');
-
   const loadSystemStatus = async (force = false) => {
+    if (getStoredToken()) {
+      const me = await api.me(force).catch(() => null);
+      // An expired or revoked token: back to the login page.
+      if (me && !me.user) setStoredToken(null);
+      setSession(me?.user ? me : null);
+      setReady(true);
+    }
     try {
-      const [h, me] = await Promise.all([api.health(force), api.me(force).catch(() => null)]);
-      setHealth(h);
+      setHealth(await api.health(force));
       setHealthError('');
-      if (me) setSession(me);
     } catch (e) {
       setHealth(null);
       setHealthError(e instanceof Error ? e.message : 'DB offline');
@@ -179,28 +173,18 @@ export function App() {
     setStatusVersion((v) => v + 1);
   };
 
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoginBusy(true);
-    setLoginError('');
-    try {
-      const res = await api.login(username.trim(), password);
-      setStoredToken(res.token);
-      setLoginOpen(false);
-      setUsername('');
-      setPassword('');
-      await loadSystemStatus(true);
-      setStatusVersion((v) => v + 1);
-    } catch (err) {
-      setLoginError(err instanceof Error ? err.message : 'เข้าสู่ระบบไม่สำเร็จ');
-    } finally {
-      setLoginBusy(false);
-    }
+  const handleLoggedIn = (token: string) => {
+    setStoredToken(token);
+    setDemoRole('admin'); // an admin starts in the admin view; other roles ignore it
+    setRole('admin');
+    setActiveTab('dashboard');
+    setStatusVersion((v) => v + 1);
   };
 
   const handleLogout = async () => {
+    await api.logout().catch(() => undefined);
     setStoredToken(null);
-    await loadSystemStatus(true);
+    setSession(null);
     setStatusVersion((v) => v + 1);
   };
 
@@ -209,14 +193,15 @@ export function App() {
     setMobileMenuOpen(false);
   };
 
-  const hasJwt = Boolean(getStoredToken());
-  const effectiveRole: AccountRole = hasJwt && session?.user && !session.user.isPublicGuest ? session.user.role : role;
+  const user = session?.user ?? null;
+  // The server applies an admin's "view as" choice, so `role` is what this screen should show.
+  const effectiveRole: AccountRole = user?.role ?? 'student';
+  const isAdminAccount = (user?.actualRole ?? user?.role) === 'admin';
   const allowedMenus = ROLE_MENUS[effectiveRole];
-  const canSee = (id: string) =>
-    allowedMenus ? allowedMenus.includes(id) : id !== 'issues' && ((id !== 'import' && id !== 'people') || effectiveRole === 'admin');
-  const isRealAdmin = hasJwt && !!session?.user && !session.user.isPublicGuest && session.user.role === 'admin';
+  const canSee = (id: string) => (allowedMenus ? allowedMenus.includes(id) : id !== 'issues');
+  const isRealAdmin = isAdminAccount && effectiveRole === 'admin';
   const page = canSee(activeTab) ? activeTab : (allowedMenus?.[0] ?? 'dashboard');
-  const jwtStaffId = hasJwt && session?.user && !session.user.isPublicGuest ? session.user.staffId : null;
+  const jwtStaffId = user?.staffId ?? null;
 
   // Requests waiting: managers see what to approve (approvals menu), teachers their own waiting requests (timetable menu).
   const isManager = effectiveRole === 'admin' || effectiveRole === 'scheduler';
@@ -235,17 +220,18 @@ export function App() {
       })
       .catch(() => setPending(0));
   };
-  useEffect(refreshPending, [effectiveRole, jwtStaffId, statusVersion]);
+  useEffect(() => {
+    if (user) refreshPending();
+  }, [effectiveRole, jwtStaffId, statusVersion, !!user]);
 
-  // ---- PDPA: a signed-in account must accept the current notice; visitors see a one-time notice bar ----
-  const signedIn = hasJwt && !!session?.user && !session.user.isPublicGuest;
+  // ---- PDPA: every account must accept the current notice before using the site ----
+  const signedIn = !!user;
   const [consentNeeded, setConsentNeeded] = useState(false);
   const [consentBusy, setConsentBusy] = useState(false);
-  const [noticeSeen, setNoticeSeen] = useState(() => localStorage.getItem('ptc-pdpa-notice') === '1');
   useEffect(() => {
     if (!signedIn) return setConsentNeeded(false);
     api.pdpaConsent().then((c) => setConsentNeeded(!c.consentedAt), () => setConsentNeeded(false));
-  }, [signedIn, session?.user?.accountId]);
+  }, [signedIn, user?.accountId]);
   const acceptConsent = async () => {
     setConsentBusy(true);
     try {
@@ -286,20 +272,22 @@ export function App() {
       case 'issues':
         return <IssueReportPage key={scopeKey} profile={profile} role={effectiveRole} jwtStaffId={jwtStaffId} />;
       case 'approvals':
-        return <ApprovalsPage key={scopeKey} profile={profile} onDecided={refreshPending} />;
+        return <ApprovalsPage key={scopeKey} profile={profile} role={effectiveRole} onDecided={refreshPending} />;
       case 'weekly':
-        return <WeeklyPage key={scopeKey} profile={profile} role={effectiveRole} jwtStaffId={jwtStaffId} onRequestsChanged={refreshPending} />;
+        return (
+          <WeeklyPage key={scopeKey} profile={profile} role={effectiveRole} jwtStaffId={jwtStaffId} myGroupCode={user?.groupCode ?? null} onRequestsChanged={refreshPending} />
+        );
       case 'privacy':
         return <PrivacyPage key={scopeKey} signedIn={signedIn} onWithdrawn={() => void handleLogout()} />;
       case 'people':
-        return <PeopleAdminPage key={scopeKey} isRealAdmin={isRealAdmin} onLogin={() => setLoginOpen(true)} />;
+        return <PeopleAdminPage key={scopeKey} isRealAdmin={isRealAdmin} />;
       case 'subjects':
         return <SubjectsPage key={scopeKey} profile={profile} onNavigate={navigate} onAdded={onMutated} />;
       case 'staff':
         return <StaffPage key={scopeKey} profile={profile} role={effectiveRole} />;
       case 'dashboard':
       default:
-        return <DashboardPage key={scopeKey} profile={profile} />;
+        return <DashboardPage key={scopeKey} profile={profile} canSolve={effectiveRole === 'admin'} />;
     }
   };
 
@@ -329,6 +317,9 @@ export function App() {
       </button>
     );
   };
+
+  if (!ready) return <div className="app-root min-h-screen bg-slate-50 p-6"><PageSkeleton /></div>;
+  if (!user) return <LoginPage onLoggedIn={handleLoggedIn} />;
 
   const navSections = NAV_SECTIONS.map((section) => ({ ...section, items: section.items.filter((i) => canSee(i.id)) }))
     .filter((section) => section.items.length > 0)
@@ -385,35 +376,23 @@ export function App() {
               <Activity className={`h-3.5 w-3.5 ${health?.ok ? 'anim-heartbeat' : ''}`} />
               {health?.ok ? 'ระบบพร้อมใช้งาน' : healthError ? 'ระบบขัดข้อง' : 'กำลังตรวจสอบ...'}
             </span>
-            <label className="flex items-center gap-1.5">
-              <span className="hidden text-indigo-200 lg:inline">โปรไฟล์เงื่อนไข</span>
-              <select
-                value={profile}
-                onChange={(e) => setProfile(e.target.value)}
-                className="rounded-md border border-white/20 bg-indigo-800 px-2 py-1.5 font-medium text-white"
-              >
-                {PROFILES.map((p) => (
-                  <option key={p.value} value={p.value}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex items-center gap-1.5">
-              <span className="hidden text-indigo-200 lg:inline">สิทธิ์ผู้ใช้</span>
-              <select
-                value={role}
-                onChange={(e) => handleRoleChange(e.target.value as AccountRole)}
-                disabled={hasJwt}
-                className="rounded-md border border-white/20 bg-indigo-800 px-2 py-1.5 font-medium text-white disabled:opacity-60"
-              >
-                {ROLES.map((r) => (
-                  <option key={r} value={r}>
-                    {ROLE_LABELS[r]}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {isAdminAccount && (
+              <label className="flex items-center gap-1.5" title="ผู้ดูแลระบบดูหน้าเว็บในมุมมองของบทบาทอื่นได้">
+                <Eye className="h-3.5 w-3.5 text-indigo-200" />
+                <span className="hidden text-indigo-200 lg:inline">มุมมอง</span>
+                <select
+                  value={effectiveRole}
+                  onChange={(e) => handleRoleChange(e.target.value as AccountRole)}
+                  className="rounded-md border border-white/20 bg-indigo-800 px-2 py-1.5 font-medium text-white"
+                >
+                  {VIEW_AS.map((r) => (
+                    <option key={r} value={r}>
+                      {ROLE_LABELS[r]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <button
               type="button"
               onClick={toggleTheme}
@@ -427,39 +406,26 @@ export function App() {
                 <Moon className="h-4 w-4 transition-transform duration-300 group-hover:-rotate-12" />
               )}
             </button>
-            {hasJwt && session?.user && !session.user.isPublicGuest && (
-              <button
-                type="button"
-                onClick={() => {
-                  setPwForm({ current: '', next: '', again: '' });
-                  setPwMsg('');
-                  setPwOpen(true);
-                }}
-                className="inline-flex items-center gap-1 rounded-md bg-white/10 px-2.5 py-1.5 font-medium hover:bg-white/20"
-              >
-                <KeyRound className="h-3.5 w-3.5" />
-                <span>เปลี่ยนรหัสผ่าน</span>
-              </button>
-            )}
-            {hasJwt && session?.user && !session.user.isPublicGuest ? (
-              <button
-                type="button"
-                onClick={() => void handleLogout()}
-                className="inline-flex items-center gap-1 rounded-md bg-white/10 px-2.5 py-1.5 font-medium hover:bg-white/20"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                <span>ออกจากระบบ ({session.user.username})</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setLoginOpen(true)}
-                className="inline-flex items-center gap-1 rounded-md bg-gold-500 px-3 py-1.5 font-semibold text-indigo-950 hover:bg-gold-400"
-              >
-                <LogIn className="h-3.5 w-3.5" />
-                <span>เข้าสู่ระบบ</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => {
+                setPwForm({ current: '', next: '', again: '' });
+                setPwMsg('');
+                setPwOpen(true);
+              }}
+              className="inline-flex items-center gap-1 rounded-md bg-white/10 px-2.5 py-1.5 font-medium hover:bg-white/20"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              <span>เปลี่ยนรหัสผ่าน</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              className="inline-flex items-center gap-1 rounded-md bg-white/10 px-2.5 py-1.5 font-medium hover:bg-white/20"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>ออกจากระบบ ({user?.username})</span>
+            </button>
           </div>
         </div>
         <div className="h-1 bg-gold-500" />
@@ -496,11 +462,10 @@ export function App() {
               <Database className={`h-3.5 w-3.5 ${health?.ok ? 'text-emerald-600' : 'text-gold-600'}`} />
               <span>{dbStatus}</span>
             </div>
-            {health && (
-              <div className="mt-1 text-[11px] text-slate-400">
-                {health.publicDemoMode ? 'โหมดสาธารณะ: ทดลองใช้ได้ทุกเมนูโดยไม่ต้องเข้าสู่ระบบ' : 'โหมดจำกัดสิทธิ์'}
-              </div>
-            )}
+            <div className="mt-1 text-[11px] text-slate-400">
+              {user?.username} · {ROLE_LABELS[isAdminAccount ? 'admin' : effectiveRole]}
+              {isAdminAccount && effectiveRole !== 'admin' && ` (กำลังดูในมุมมอง${ROLE_LABELS[effectiveRole]})`}
+            </div>
           </div>
         </aside>
 
@@ -522,28 +487,6 @@ export function App() {
           </footer>
         </div>
       </div>
-
-      {!signedIn && !noticeSeen && (
-        <div className="app-surface anim-alert fixed inset-x-3 bottom-3 z-40 mx-auto flex max-w-3xl flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700 shadow-lg" role="region" aria-label="ประกาศความเป็นส่วนตัว">
-          <FileLock2 className="h-5 w-5 shrink-0 text-indigo-700" />
-          <span className="min-w-0 flex-1">
-            เว็บนี้เก็บเฉพาะบทบาทที่เลือก ธีม และการเข้าสู่ระบบไว้ในเบราว์เซอร์ของคุณ ไม่มีคุกกี้โฆษณาหรือติดตาม ·{' '}
-            <button type="button" onClick={() => navigate('privacy')} className="font-medium text-indigo-700 underline underline-offset-2">
-              อ่านนโยบาย
-            </button>
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              localStorage.setItem('ptc-pdpa-notice', '1');
-              setNoticeSeen(true);
-            }}
-            className="rounded-lg bg-indigo-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-800"
-          >
-            รับทราบ
-          </button>
-        </div>
-      )}
 
       {consentNeeded && (
         <div className="app-surface anim-fade fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 p-4" role="dialog" aria-modal="true" aria-labelledby="consent-title">
@@ -620,65 +563,6 @@ export function App() {
         </div>
       )}
 
-      {loginOpen && (
-        <div className="app-surface anim-fade fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="anim-pop w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold text-slate-900">เข้าสู่ระบบ (JWT)</h2>
-              <button
-                type="button"
-                onClick={() => setLoginOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <p className="mt-1 text-xs text-slate-500">
-              ระบบเปิด Public Demo Mode ไว้ใช้งานได้ทันที หรือกรอกบัญชีในฐานข้อมูลเพื่อจำลองสิทธิ์จริง
-            </p>
-            <form onSubmit={(e) => void handleLogin(e)} className="mt-4 space-y-3">
-              <div>
-                <label className="block text-xs font-medium text-slate-700">Username</label>
-                <input
-                  type="text"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder="เช่น admin"
-                  className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700">Password</label>
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                  required
-                />
-              </div>
-              {loginError && <div className="rounded-lg bg-rose-50 p-2 text-xs text-rose-700">{loginError}</div>}
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setLoginOpen(false)}
-                  className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700"
-                >
-                  ยกเลิก
-                </button>
-                <button
-                  type="submit"
-                  disabled={loginBusy}
-                  className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
-                >
-                  {loginBusy ? 'กำลังตรวจ...' : 'เข้าสู่ระบบ'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

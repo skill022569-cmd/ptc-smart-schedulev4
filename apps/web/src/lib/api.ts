@@ -89,9 +89,10 @@ export const setDemoStaff = (code: string) => localStorage.setItem(DEMO_STAFF_KE
 export type Dated = { itemId: string; date: string };
 export interface ChangeRequest {
   id: string;
-  kind: 'move_week' | 'cancel_week' | 'swap_week' | 'move_permanent';
+  kind: 'move_week' | 'cancel_week' | 'swap_week' | 'move_permanent' | 'delete_offering';
   status: 'pending_peer' | 'pending_admin' | 'approved' | 'rejected';
   payload: {
+    offeringId?: string;
     a?: Dated;
     b?: Dated;
     itemId?: string;
@@ -113,7 +114,8 @@ export type RequestChange =
   | { kind: 'move_week'; itemId: string; date: string; to: { date: string; period: number }; roomId?: string | null }
   | { kind: 'cancel_week'; itemId: string; date: string }
   | { kind: 'swap_week'; a: Dated; b: Dated }
-  | { kind: 'move_permanent'; itemId: string; day: number; period: number; roomId?: string | null };
+  | { kind: 'move_permanent'; itemId: string; day: number; period: number; roomId?: string | null }
+  | { kind: 'delete_offering'; offeringId: string };
 export interface WeeklyData {
   versionId: string;
   termStart: string;
@@ -274,7 +276,43 @@ export interface AccountView {
   role: AccountRole;
   staffCode: string | null;
   staffName: string | null;
+  /** Teacher / student / ฝ่ายวิชาการ code the account is linked to. */
+  personCode: string | null;
   lastLoginAt: string | null;
+}
+export interface DirectoryPerson {
+  code: string;
+  kind: 'student' | 'academic';
+  fullName: string;
+  groupCode: string | null;
+  position: string | null;
+}
+export interface Registration {
+  id: string;
+  role: AccountRole;
+  username: string;
+  fullName: string;
+  personCode: string | null;
+  groupCode: string | null;
+  status: 'pending' | 'approved' | 'rejected';
+  createdAt: string | null;
+}
+export interface ActivityRow {
+  id: string;
+  at: string | null;
+  username: string | null;
+  role: string | null;
+  action: string;
+  entity: string | null;
+  detail: Record<string, unknown> | null;
+}
+export interface RegisterBody {
+  role: 'teacher' | 'student' | 'scheduler';
+  username: string;
+  password: string;
+  fullName: string;
+  personCode: string;
+  groupCode: string;
 }
 export interface NewSubject {
   subjectCode: string;
@@ -288,8 +326,37 @@ export interface NewSubject {
   staffId: string;
 }
 
+/** Save a file from an authenticated GET (exports need the login token, so a plain link would get 401). */
+async function downloadFile(url: string, fallbackName: string): Promise<void> {
+  const token = getStoredToken();
+  const res = await fetch(url, { headers: { 'x-demo-role': getDemoRole(), ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
+  if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error || `HTTP ${res.status}`);
+  const name = /filename\*?=(?:UTF-8'')?"?([^";]+)/i.exec(res.headers.get('content-disposition') ?? '')?.[1];
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(await res.blob());
+  a.download = name ? decodeURIComponent(name) : fallbackName;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+}
+
 export const api = {
-  adminPeople: () => rawRequest<{ staff: AdminStaff[]; private: Record<string, MaskedPrivate> }>('/api/admin/people'),
+  download: downloadFile,
+  registerOptions: () => rawRequest<{ groups: string[] }>('/api/auth/register-options'),
+  register: (body: RegisterBody) => mutateRequest<{ ok: true }>('/api/auth/register', { method: 'POST', body: JSON.stringify(body) }, true),
+  logout: () => rawRequest<{ ok: true }>('/api/auth/logout', { method: 'POST', body: '{}' }),
+  adminLogs: (q = '') => rawRequest<{ logs: ActivityRow[] }>(`/api/admin/logs?q=${encodeURIComponent(q)}`),
+  adminRegistrations: () => rawRequest<{ registrations: Registration[] }>('/api/admin/registrations'),
+  decideRegistration: (id: string, approve: boolean) =>
+    mutateRequest<{ ok: true }>(`/api/admin/registrations/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ approve }) }, true),
+  adminDirectory: (kind: 'student' | 'academic') =>
+    rawRequest<{ people: DirectoryPerson[]; private: Record<string, MaskedPrivate> }>(`/api/admin/directory?kind=${kind}`),
+  saveDirectoryPerson: (code: string, body: Omit<DirectoryPerson, 'code'> & { private: PrivateData }) =>
+    mutateRequest<{ ok: true }>(`/api/admin/directory/${encodeURIComponent(code)}`, { method: 'PUT', body: JSON.stringify(body) }, true),
+  importDirectory: (kind: 'student' | 'academic', csv: string) =>
+    mutateRequest<{ count: number }>('/api/admin/directory/import', { method: 'POST', body: JSON.stringify({ kind, csv }) }, true),
+  deleteOffering: (offeringId: string) =>
+    mutateRequest<{ ok: true; subjectCode: string }>(`/api/schedule/offerings/${encodeURIComponent(offeringId)}/delete`, { method: 'POST', body: '{}' }),
+  adminPeople:() => rawRequest<{ staff: AdminStaff[]; private: Record<string, MaskedPrivate> }>('/api/admin/people'),
   personPrivate: (code: string) => rawRequest<{ private: PrivateData | null }>(`/api/admin/people/${encodeURIComponent(code)}/private`),
   adminPdpa: () => rawRequest<PdpaOverview>('/api/admin/pdpa'),
   pdpaConsent: () => rawRequest<{ version: string; consentedAt: string | null }>('/api/pdpa/consent'),
@@ -373,7 +440,7 @@ export const api = {
   },
 
   health: (force = false) =>
-    cachedGet<{ ok: boolean; app: string; database: string; dbVersion: string; tableCount: number; publicDemoMode: boolean }>(
+    cachedGet<{ ok: boolean; app: string; database: string; dbVersion: string; tableCount: number }>(
       '/api/health',
       { force },
     ),
@@ -392,10 +459,13 @@ export const api = {
       `/api/scenarios/${encodeURIComponent(code)}/load`,
       { method: 'POST', body: JSON.stringify({ autoRun, profileName }) },
     ),
-  importTemplates: () =>
-    cachedGet<{ files: Record<string, string>; defaultMapping: Record<string, Record<string, string[]>> }>(
-      '/api/import/templates',
-    ),
+  importTemplates: (set: 'small' | 'full' = 'small') =>
+    cachedGet<{
+      set: 'small' | 'full';
+      files: Record<string, string>;
+      people: { students: string; academic: string };
+      defaultMapping: Record<string, Record<string, string[]>>;
+    }>(`/api/import/templates?set=${set}`),
   importPreview: (files: Record<string, string>, mapping?: Record<string, Record<string, string[]>>) =>
     mutateRequest<{ validation: Dataset7ValidationResult }>(
       '/api/import/preview',

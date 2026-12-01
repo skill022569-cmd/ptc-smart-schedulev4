@@ -38,8 +38,12 @@ export interface AuthSession {
     staffId: string | null;
     studentId: string | null;
     isPublicGuest: boolean;
+    /** Set when an admin is looking at the site as another role (role is then that view). */
+    actualRole?: AccountRole;
+    /** A student's own group and name, from the people directory. */
+    groupCode?: string | null;
+    fullName?: string | null;
   } | null;
-  publicDemoMode: boolean;
 }
 
 export interface DashboardData {

@@ -10,6 +10,8 @@ export interface AuthUser {
   staffId: string | null;
   studentId: string | null;
   isPublicGuest: boolean;
+  /** 'admin' when an admin is viewing the site as `role`. */
+  actualRole?: AccountRole;
 }
 
 declare global {
@@ -34,7 +36,6 @@ const getJwtSecret = (): string =>
     const db = process.env.DATABASE_URL;
     return db ? createHash('sha256').update(`ptc-jwt|${db}`).digest('hex') : SAMPLE_SECRET;
   })());
-export const isPublicDemoMode = (): boolean => process.env.PUBLIC_DEMO_MODE !== 'false';
 
 export function signAuthToken(user: Omit<AuthUser, 'isPublicGuest'>): string {
   return jwt.sign(user, getJwtSecret(), { expiresIn: '7d' });
@@ -49,39 +50,25 @@ export function verifyAuthToken(token: string): AuthUser | null {
   }
 }
 
+/** Roles an admin may "view as" (the role switch is for logged-in admins only). */
+const VIEW_AS: AccountRole[] = ['admin', 'scheduler', 'teacher', 'student'];
+
+/**
+ * Everyone signs in: a request without a valid token has no user (the API router then answers 401 except for
+ * the login/register routes). A logged-in admin may look at the site as another role via `x-demo-role`.
+ */
 export function attachAuth(req: Request, _res: Response, next: NextFunction): void {
   const header = req.headers.authorization;
-  if (header?.startsWith('Bearer ')) {
-    const parsed = verifyAuthToken(header.slice(7).trim());
-    if (parsed) {
-      req.user = parsed;
-      next();
-      return;
-    }
-  }
-
-  // Practice/Public mode: allow direct public access as scheduler/admin without requiring login first
-  if (isPublicDemoMode()) {
-    const roleOverride = req.headers['x-demo-role'] as AccountRole | undefined;
-    const validRoles: AccountRole[] = ['admin', 'scheduler', 'teacher', 'student', 'viewer'];
-    req.user = {
-      accountId: 'public-demo',
-      username: 'public-demo',
-      role: roleOverride && validRoles.includes(roleOverride) ? roleOverride : 'admin',
-      staffId: null,
-      studentId: null,
-      isPublicGuest: true,
-    };
+  const parsed = header?.startsWith('Bearer ') ? verifyAuthToken(header.slice(7).trim()) : null;
+  if (parsed) {
+    const viewAs = req.headers['x-demo-role'] as AccountRole | undefined;
+    req.user = parsed.role === 'admin' && viewAs && VIEW_AS.includes(viewAs) ? { ...parsed, role: viewAs, actualRole: 'admin' } : parsed;
   }
   next();
 }
 
 export function requireRole(...allowed: AccountRole[]) {
   return (req: Request, res: Response, next: NextFunction): void => {
-    if (isPublicDemoMode()) {
-      next();
-      return;
-    }
     if (!req.user) {
       res.status(401).json({ error: 'Authentication required' });
       return;

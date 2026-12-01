@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertCircle, CheckCircle2, Database, FileSpreadsheet, Upload } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Database, Download, FileSpreadsheet, Upload } from 'lucide-react';
 import { api } from '../lib/api';
 import type { Dataset7ValidationResult } from '../types/ui';
 
@@ -15,6 +15,15 @@ const FILE_TH: Record<string, { name: string; detail: string }> = {
   room: { name: 'ห้องเรียน', detail: 'รหัสห้อง ประเภทห้อง ความจุ' },
 };
 
+/** Save a CSV with a BOM so Excel shows Thai correctly. */
+const saveCsv = (name: string, text: string) => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\uFEFF', text], { type: 'text/csv;charset=utf-8' }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+};
+
 export function ImportPage({ onCommitted }: { onCommitted: () => void }) {
   const [files, setFiles] = useState<Record<string, string>>({});
   const [mappingText, setMappingText] = useState('');
@@ -23,16 +32,16 @@ export function ImportPage({ onCommitted }: { onCommitted: () => void }) {
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
 
-  const loadSample = async () => {
-    setStatus('กำลังโหลดไฟล์ตัวอย่าง 7 CSV...');
+  const loadSample = async (set: 'small' | 'full') => {
+    setStatus(set === 'full' ? 'กำลังโหลดข้อมูลตัวอย่างทั้งวิทยาลัย (10 แผนก 60 กลุ่มเรียน 120 ครู 70 ห้อง)...' : 'กำลังโหลดข้อมูลตัวอย่าง 1 แผนก...');
     setError('');
     try {
-      const res = await api.importTemplates();
+      const res = await api.importTemplates(set);
       setFiles(res.files);
       setMappingText(JSON.stringify(res.defaultMapping, null, 2));
       const prev = await api.importPreview(res.files);
       setValidation(prev.validation);
-      setStatus('โหลดและตรวจ Dataset ตัวอย่าง 7 ไฟล์เรียบร้อย');
+      setStatus(`โหลดและตรวจข้อมูลตัวอย่าง${set === 'full' ? 'ทั้งวิทยาลัย' : ' 1 แผนก'} ครบ 7 ไฟล์แล้ว — ดาวน์โหลดแต่ละไฟล์ไปเปิดใน Excel ได้ที่การ์ดด้านล่าง`);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setStatus('');
@@ -82,8 +91,11 @@ export function ImportPage({ onCommitted }: { onCommitted: () => void }) {
           <p className="text-sm text-slate-500">ข้อมูล 7 ชุดที่ใช้จัดตาราง (ไฟล์ .csv) · ระบบตรวจว่าข้อมูลครบและเชื่อมกันถูกต้องก่อนบันทึก</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button onClick={() => void loadSample()} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50">
-            <FileSpreadsheet className="h-4 w-4 text-emerald-600" /> โหลดข้อมูลตัวอย่าง
+          <button onClick={() => void loadSample('small')} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50" title="แผนกเทคโนโลยีสารสนเทศ 4 กลุ่มเรียน 8 ครู 6 ห้อง">
+            <FileSpreadsheet className="h-4 w-4 text-emerald-600" /> ตัวอย่าง 1 แผนก
+          </button>
+          <button onClick={() => void loadSample('full')} className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-100" title="10 แผนก 60 กลุ่มเรียน 120 ครู 70 ห้อง 223 วิชา">
+            <FileSpreadsheet className="h-4 w-4" /> ตัวอย่างทั้งวิทยาลัย
           </button>
           <button onClick={() => setShowMapping((v) => !v)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50">
             {showMapping ? 'ซ่อน Column Mapping' : 'ตั้งค่า Column Mapping'}
@@ -97,7 +109,9 @@ export function ImportPage({ onCommitted }: { onCommitted: () => void }) {
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {FILE_KEYS.map((key) => {
           const fileName = `${key}.csv`;
-          const loaded = Boolean(files[fileName] || files[key]);
+          const text = files[fileName] ?? files[key];
+          const loaded = Boolean(text);
+          const rows = text ? text.trim().split('\n').length - 1 : 0;
           return (
             <label key={key} className={`flex cursor-pointer flex-col justify-between rounded-xl border p-4 transition ${loaded ? 'border-emerald-300 bg-emerald-50/40' : 'border-dashed border-slate-300 bg-white hover:border-indigo-400'}`}>
               <div className="flex items-start justify-between gap-2">
@@ -108,8 +122,21 @@ export function ImportPage({ onCommitted }: { onCommitted: () => void }) {
                 {loaded ? <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" /> : <Upload className="h-4 w-4 shrink-0 text-slate-400" />}
               </div>
               <span className="mt-2 text-xs text-slate-500">
-                <span className="font-mono">{fileName}</span> · {loaded ? 'พร้อมตรวจสอบ' : 'คลิกเพื่อเลือกไฟล์'}
+                <span className="font-mono">{fileName}</span> · {loaded ? `${rows.toLocaleString('th-TH')} แถว พร้อมตรวจสอบ` : 'คลิกเพื่อเลือกไฟล์'}
               </span>
+              {text && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    saveCsv(fileName, text);
+                  }}
+                  className="mt-2 inline-flex w-fit items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  <Download className="h-3.5 w-3.5" /> ดาวน์โหลด
+                </button>
+              )}
               <input type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => void handleFileUpload(key, e.target.files?.[0])} />
             </label>
           );

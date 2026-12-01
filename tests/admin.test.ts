@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { openPrivate, PrivateDataSchema, sealPrivate } from '../apps/server/src/services/staff-private.service';
 import { NewSubjectSchema } from '../apps/server/src/services/subjects.service';
 import { maskPhone } from '../apps/server/src/services/pdpa.service';
+import { RegisterInput } from '../apps/server/src/services/people.service';
 
 describe('Admin: staff personal data and subjects', () => {
   it('seals personal data so it is unreadable at rest, opens it back, and rejects a tampered record', () => {
@@ -26,5 +27,14 @@ describe('Admin: staff personal data and subjects', () => {
     expect(maskPhone('0812345678')).toBe('081-xxx-5678');
     expect(maskPhone('')).toBe('');
     expect(maskPhone('12')).toBe('xxx');
+  });
+
+  it('lets ครู / นักเรียน / ฝ่ายวิชาการ register but never as admin', () => {
+    const base = { username: 'Somchai.J', password: 'longenough1', fullName: 'นายสมชาย ใจดี', personCode: 'T001' };
+    expect(RegisterInput.parse({ ...base, role: 'teacher' }).username).toBe('somchai.j');
+    expect(RegisterInput.safeParse({ ...base, role: 'admin' }).success).toBe(false);
+    expect(RegisterInput.safeParse({ ...base, role: 'viewer' }).success).toBe(false);
+    expect(RegisterInput.safeParse({ ...base, role: 'student', password: 'short' }).success).toBe(false);
+    expect(RegisterInput.safeParse({ ...base, role: 'scheduler', username: 'a b' }).success).toBe(false);
   });
 });

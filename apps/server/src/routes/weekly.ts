@@ -24,6 +24,7 @@ import { db, pool } from '../db/client';
 import { rooms as roomsTable, scheduleExceptions } from '../db/schema';
 import { updateScheduleItemsAtomic } from '../services/occupancy.service';
 import { invalidateWorkspaceCache, loadContextFromDb } from '../services/schedule-loader.service';
+import { deleteOffering } from '../services/subjects.service';
 
 const ISO = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -289,6 +290,8 @@ export function registerWeeklyRoutes(router: Router, strParam: (v: string | stri
         period: z.number().int().min(1).max(12),
         roomId: z.string().min(1).nullable().optional(),
       }),
+      // Taking a subject out of the timetable: only an admin approves it.
+      z.object({ kind: z.literal('delete_offering'), offeringId: z.string().min(1) }),
     ])
     .and(z.object({ requestedBy: z.string().min(1).max(60), note: z.string().max(500).optional() }));
   type Payload = {
@@ -300,11 +303,13 @@ export function registerWeeklyRoutes(router: Router, strParam: (v: string | stri
     b?: { itemId: string; date: string };
     day?: number;
     period?: number;
+    offeringId?: string;
   };
-  const applyRequest = (s: State, kind: string, p: Payload, dryRun: boolean) => {
+  const applyRequest = (s: State, kind: string, p: Payload, dryRun: boolean, actorId: string | null = null) => {
     if (kind === 'move_week') return applyDatedMove(s, p.itemId!, p.date!, p.to!, p.roomId ?? null, dryRun);
     if (kind === 'cancel_week') return applyDatedMove(s, p.itemId!, p.date!, null, null, dryRun);
     if (kind === 'swap_week') return applySwap(s, p.a!, p.b!, dryRun);
+    if (kind === 'delete_offering') return deleteOffering(p.offeringId!, actorId, dryRun);
     return applyPermanentMove(s, p.itemId!, p.day!, p.period!, p.roomId ?? null, dryRun); // invalidates the cache itself
   };
 
@@ -316,7 +321,8 @@ export function registerWeeklyRoutes(router: Router, strParam: (v: string | stri
       return;
     }
     const { kind, requestedBy, note, ...payload } = parsed.data;
-    if (!isManager(req) && !note?.trim()) return void res.status(400).json({ error: 'กรุณาระบุเหตุผลของคำขอ' });
+    const needsReason = kind === 'delete_offering' ? req.user?.role !== 'admin' : !isManager(req);
+    if (needsReason && !note?.trim()) return void res.status(400).json({ error: 'กรุณาระบุเหตุผลของคำขอ' });
     try {
       await ensureTables();
       await applyRequest(await loadWeekState(), kind, payload, true);
@@ -345,14 +351,25 @@ export function registerWeeklyRoutes(router: Router, strParam: (v: string | stri
       const r = rows[0];
       if (!r) throw Object.assign(new Error('ไม่พบคำขอ'), { status: 404 });
       if (!String(r.status).startsWith('pending')) throw new Error('คำขอนี้ถูกตัดสินแล้ว');
+      if (r.kind === 'delete_offering' && req.user?.role !== 'admin') return void deny(res, 'คำขอลบวิชาต้องให้ผู้ดูแลระบบอนุมัติ');
       const payload = typeof r.payload === 'string' ? JSON.parse(r.payload) : r.payload;
-      if (parsed.data.accept) await applyRequest(await loadWeekState(), String(r.kind), payload, false);
+      if (parsed.data.accept) await applyRequest(await loadWeekState(), String(r.kind), payload, false, req.user?.accountId ?? null);
       await pool.query('UPDATE change_requests SET status = ?, decided_by = ?, decided_at = CURRENT_TIMESTAMP WHERE id = ?', [
         parsed.data.accept ? 'approved' : 'rejected',
         parsed.data.by,
         id,
       ]);
       res.json({ ok: true });
+    } catch (e) {
+      fail(res, e);
+    }
+  });
+
+  // An admin takes a subject out of the timetable straight away; everyone else sends a delete_offering request.
+  router.post('/schedule/offerings/:id/delete', async (req: Request, res: Response) => {
+    if (req.user?.role !== 'admin') return void deny(res, 'เฉพาะผู้ดูแลระบบลบวิชาได้ทันที — บัญชีอื่นโปรดส่งคำขอลบพร้อมเหตุผล');
+    try {
+      res.json({ ok: true, ...(await deleteOffering(strParam(req.params.id), req.user.accountId)) });
     } catch (e) {
       fail(res, e);
     }

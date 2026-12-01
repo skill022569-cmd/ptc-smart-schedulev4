@@ -11,7 +11,7 @@ const waitingLeave = (i: IssueReport) => i.category === 'teacher_leave' && waiti
 const PROBLEM_TH: Record<string, string> = { room_outage: 'ห้อง / แล็บ / อุปกรณ์เสีย', schedule_conflict: 'ตารางผิดหรือชนกัน', system_bug: 'ระบบใช้งานไม่ได้' };
 
 /** Admin / scheduler inbox: teachers' leave requests, timetable change requests and problem reports, each decided here. */
-export function ApprovalsPage({ profile, onDecided }: { profile: string; onDecided: () => void }) {
+export function ApprovalsPage({ profile, role, onDecided }: { profile: string; role: string; onDecided: () => void }) {
   const [data, setData] = useState<ScheduleWorkspacePayload | null>(() => api.getCachedScheduleLatest(profile));
   const [weekly, setWeekly] = useState<WeeklyData | null>(null);
   const [issues, setIssues] = useState<IssueReport[] | null>(null);
@@ -144,6 +144,9 @@ export function ApprovalsPage({ profile, onDecided }: { profile: string; onDecid
                 <div className="font-semibold text-slate-900">{describeRequest(ctx, r)}</div>
                 <div className="mt-0.5 text-slate-700">เหตุผล: {r.note || '—'}</div>
                 <div className="mt-0.5 text-xs text-slate-500">จาก {nameByCode(r.requestedBy)}</div>
+                {r.kind === 'delete_offering' && role !== 'admin' ? (
+                  <p className="mt-2 text-xs font-medium text-rose-700">คำขอลบวิชา — รอผู้ดูแลระบบอนุมัติ</p>
+                ) : (
                 <div className="mt-2 flex gap-1.5">
                   <button
                     type="button"
@@ -162,6 +165,7 @@ export function ApprovalsPage({ profile, onDecided }: { profile: string; onDecid
                     <X className="h-3.5 w-3.5" /> ไม่อนุมัติ
                   </button>
                 </div>
+                )}
               </li>
             ))}
           </ul>

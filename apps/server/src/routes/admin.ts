@@ -7,9 +7,10 @@ import { changeOwnPassword, createAccount, isRealAdmin, listAccounts, setAccount
 import { invalidateWorkspaceCache, loadContextFromDb } from '../services/schedule-loader.service';
 import { listPrivateData, PrivateDataSchema, savePrivateData } from '../services/staff-private.service';
 import { addSubject, NewSubjectSchema } from '../services/subjects.service';
+import { DirectoryInput, findPerson, importDirectory, linkAccount, listDirectory, listLinks, upsertPerson } from '../services/people.service';
 import { currentConsent, exportMyData, giveConsent, logPdpa, maskPhone, pdpaOverview, POLICY_VERSION, withdrawConsent } from '../services/pdpa.service';
 
-const ROLES = ['admin', 'scheduler', 'teacher', 'student', 'viewer'] as const;
+const ROLES = ['admin', 'scheduler', 'teacher', 'student'] as const;
 const fail = (res: Response, e: unknown, status = 400) => res.status(status).json({ error: e instanceof Error ? e.message : String(e) });
 
 /** Staff personal data and login accounts: only a logged-in admin account (never a demo role). Subjects: admin / ฝ่ายวิชาการ. */
@@ -75,7 +76,8 @@ export function registerAdminRoutes(router: Router, strParam: (v: string | strin
 
   router.get('/admin/accounts', async (req: Request, res: Response) => {
     if (!(await adminOnly(req, res))) return;
-    res.json({ accounts: await listAccounts() });
+    const [list, links] = await Promise.all([listAccounts(), listLinks()]);
+    res.json({ accounts: list.filter((a) => a.role !== 'viewer').map((a) => ({ ...a, personCode: links.get(a.id) ?? a.staffCode })) });
   });
 
   router.post('/admin/accounts', async (req: Request, res: Response) => {
@@ -84,8 +86,14 @@ export function registerAdminRoutes(router: Router, strParam: (v: string | strin
       .object({ username: z.string().min(1).max(30), role: z.enum(ROLES), staffCode: z.string().max(20).nullable().optional(), password: z.string().max(100) })
       .safeParse(req.body);
     if (!parsed.success) return void fail(res, new Error('ข้อมูลบัญชีไม่ถูกต้อง'));
+    const code = parsed.data.staffCode || null;
+    // Teachers link to the staff table; students / ฝ่ายวิชาการ to the people directory (by code).
+    const viaDirectory = !!code && (parsed.data.role === 'student' || parsed.data.role === 'scheduler');
     try {
-      res.json({ account: await createAccount(req.user!.accountId, { ...parsed.data, staffCode: parsed.data.staffCode || null }) });
+      if (viaDirectory && !(await findPerson(code))) throw new Error('ไม่พบรหัสนี้ในทะเบียนนักเรียน/ฝ่ายวิชาการ — เพิ่มข้อมูลบุคคลก่อน');
+      const account = await createAccount(req.user!.accountId, { ...parsed.data, staffCode: viaDirectory ? null : code });
+      if (code) await linkAccount(account.id, code);
+      res.json({ account });
     } catch (e) {
       fail(res, e);
     }
@@ -98,6 +106,57 @@ export function registerAdminRoutes(router: Router, strParam: (v: string | strin
     try {
       await setAccountPassword(req.user!.accountId, strParam(req.params.id), parsed.data.password);
       res.json({ ok: true });
+    } catch (e) {
+      fail(res, e);
+    }
+  });
+
+  // ---- students and ฝ่ายวิชาการ (people outside the 7-file teaching data) ----
+  router.get('/admin/directory', async (req: Request, res: Response) => {
+    if (!(await adminOnly(req, res))) return;
+    const kind = req.query.kind === 'academic' ? 'academic' : 'student';
+    try {
+      const [people, priv] = await Promise.all([listDirectory(kind), listPrivateData()]);
+      res.json({
+        people,
+        private: Object.fromEntries(
+          people
+            .filter((p) => priv[p.code])
+            .map((p) => {
+              const d = priv[p.code]!;
+              return [p.code, { phone: maskPhone(d.phone), startDate: d.startDate, emergencyName: d.emergencyName ? `${d.emergencyName.slice(0, 1)}…` : '', hasData: true, updatedAt: d.updatedAt }];
+            }),
+        ),
+      });
+    } catch (e) {
+      fail(res, e, 500);
+    }
+  });
+
+  router.put('/admin/directory/:code', async (req: Request, res: Response) => {
+    if (!(await adminOnly(req, res))) return;
+    const code = strParam(req.params.code);
+    const parsed = DirectoryInput.extend({ private: PrivateDataSchema.optional() }).safeParse({ ...req.body, code });
+    if (!parsed.success) return void fail(res, new Error(parsed.error.issues[0]?.message ?? 'ข้อมูลไม่ถูกต้อง'));
+    try {
+      const { private: priv, ...person } = parsed.data;
+      await upsertPerson(person);
+      if (priv) {
+        await savePrivateData(code, priv);
+        await logPdpa(req.user!.accountId, 'update_private_data', code);
+      }
+      res.json({ ok: true });
+    } catch (e) {
+      fail(res, e);
+    }
+  });
+
+  router.post('/admin/directory/import', async (req: Request, res: Response) => {
+    if (!(await adminOnly(req, res))) return;
+    const parsed = z.object({ kind: z.enum(['student', 'academic']), csv: z.string().max(2_000_000) }).safeParse(req.body);
+    if (!parsed.success) return void fail(res, new Error('ข้อมูลไม่ถูกต้อง'));
+    try {
+      res.json(await importDirectory(parsed.data.kind, parsed.data.csv));
     } catch (e) {
       fail(res, e);
     }

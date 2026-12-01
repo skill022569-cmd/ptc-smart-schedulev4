@@ -7,10 +7,11 @@ import type { DashboardData } from '../types/ui';
 
 interface Props {
   profile: string;
-
+  /** Auto-scheduling is for the admin only. */
+  canSolve: boolean;
 }
 
-export function DashboardPage({ profile }: Props) {
+export function DashboardPage({ profile, canSolve }: Props) {
   const [data, setData] = useState<DashboardData | null>(() => api.getCachedDashboard(profile));
   const [loading, setLoading] = useState(() => !api.getCachedDashboard(profile));
   const [busy, setBusy] = useState('');
@@ -71,13 +72,13 @@ export function DashboardPage({ profile }: Props) {
           >
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> รีเฟรช
           </button>
-          <button
+          {canSolve && <button
             disabled={Boolean(busy)}
             onClick={() => void quickSolve()}
             className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
           >
             <Play className="h-4 w-4" /> {busy || 'จัดตารางใหม่ทันที'}
-          </button>
+          </button>}
         </div>
       </div>
 

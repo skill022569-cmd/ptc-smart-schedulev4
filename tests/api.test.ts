@@ -9,6 +9,7 @@ import {
   type XaiExplanationEntry,
 } from '../packages/shared/src';
 import { createApp } from '../apps/server/src/app';
+import { signAuthToken } from '../apps/server/src/middleware/auth';
 import { runAgenticPipeline } from '../apps/server/src/engine';
 import { exportTimetableCsv } from '../apps/server/src/services/export/csv';
 import { exportTimetableExcel } from '../apps/server/src/services/export/excel';
@@ -59,20 +60,40 @@ describe('Phase 5 — Exports, Slot Occupancy Builder & Express REST API', () =>
       const addr = server.address() as AddressInfo;
       const base = `http://127.0.0.1:${addr.port}/api`;
 
+      // Nobody is signed in by default: no user, and the data routes answer 401.
       const meRes = await fetch(`${base}/auth/me`);
       expect(meRes.status).toBe(200);
-      const meJson = (await meRes.json()) as { publicDemoMode: boolean; user: { role: string } | null };
-      expect(meJson.publicDemoMode).toBe(true);
-      expect(meJson.user?.role).toBe('admin');
+      expect(((await meRes.json()) as { user: unknown }).user).toBeNull();
+      expect((await fetch(`${base}/import/templates`)).status).toBe(401);
+      expect((await fetch(`${base}/dashboard`)).status).toBe(401);
 
-      const tplRes = await fetch(`${base}/import/templates`);
+      const asRole = (role: 'admin' | 'teacher') => ({
+        Authorization: `Bearer ${signAuthToken({ accountId: `test-${role}`, username: role, role, staffId: null, studentId: null })}`,
+      });
+      const admin = asRole('admin');
+      // The view switch is for admins only: a teacher token cannot claim the admin view.
+      const teacherAsAdmin = await fetch(`${base}/auth/me`, { headers: { ...asRole('teacher'), 'x-demo-role': 'admin' } });
+      expect(((await teacherAsAdmin.json()) as { user: { role: string } }).user.role).toBe('teacher');
+      expect((await fetch(`${base}/import/templates`, { headers: asRole('teacher') })).status).toBe(403);
+      expect((await fetch(`${base}/runs`, { method: 'POST', headers: { ...asRole('teacher'), 'Content-Type': 'application/json' }, body: '{}' })).status).toBe(403);
+      const adminAsStudent = await fetch(`${base}/auth/me`, { headers: { ...admin, 'x-demo-role': 'student' } });
+      expect(((await adminAsStudent.json()) as { user: { role: string; actualRole: string } }).user).toMatchObject({ role: 'student', actualRole: 'admin' });
+
+      const tplRes = await fetch(`${base}/import/templates`, { headers: admin });
       expect(tplRes.status).toBe(200);
-      const tplJson = (await tplRes.json()) as { files: Record<string, string> };
+      const tplJson = (await tplRes.json()) as { files: Record<string, string>; people: { students: string; academic: string } };
       expect(Object.keys(tplJson.files).length).toBe(7);
+      expect(tplJson.people.students.split('\n')[0]).toBe('student_code,full_name,group_code');
+
+      const full = (await (await fetch(`${base}/import/templates?set=full`, { headers: admin })).json()) as { files: Record<string, string> };
+      const rowsOf = (name: string) => full.files[name]!.trim().split('\n').length - 1;
+      expect(rowsOf('teacher')).toBe(120);
+      expect(rowsOf('student_group')).toBe(60);
+      expect(rowsOf('room')).toBe(70);
 
       const prevRes = await fetch(`${base}/import/preview`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...admin },
         body: JSON.stringify({ files: tplJson.files }),
       });
       expect(prevRes.status).toBe(200);
@@ -232,10 +253,11 @@ describe('Phase 5 — Exports, Slot Occupancy Builder & Express REST API', () =>
         return;
       }
 
-      const unknownVersion = await fetch(`${base}/schedule/ver-does-not-exist/items/item-does-not-exist/explain`);
+      const headers = { Authorization: `Bearer ${signAuthToken({ accountId: 'test-admin', username: 'admin', role: 'admin', staffId: null, studentId: null })}` };
+      const unknownVersion = await fetch(`${base}/schedule/ver-does-not-exist/items/item-does-not-exist/explain`, { headers });
       expect(unknownVersion.status).toBe(404);
 
-      const unknownItem = await fetch(`${base}/schedule/latest/items/item-does-not-exist/explain?profile=competition`);
+      const unknownItem = await fetch(`${base}/schedule/latest/items/item-does-not-exist/explain?profile=competition`, { headers });
       expect(unknownItem.status).toBe(404);
       const body = (await unknownItem.json()) as { error: string };
       expect(body.error).toBeTruthy();

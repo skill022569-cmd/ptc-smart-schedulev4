@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowRightLeft, BookOpen, CalendarClock, Check, ChevronLeft, ChevronRight, DoorOpen, Inbox, Link2, Lock, MoveRight, Plus, RotateCcw, Scissors, Send, Unlock, X, XCircle } from 'lucide-react';
+import { ArrowRightLeft, BookOpen, CalendarClock, Check, ChevronLeft, ChevronRight, DoorOpen, Inbox, Link2, Lock, MoveRight, Plus, RotateCcw, Scissors, Send, Trash2, Unlock, X, XCircle } from 'lucide-react';
 import {
   DAY_NAMES_TH,
   addDays,
@@ -40,11 +40,14 @@ export function WeeklyPage({
   profile,
   role,
   jwtStaffId,
+  myGroupCode = null,
   onRequestsChanged,
 }: {
   profile: string;
   role: AccountRole;
   jwtStaffId: string | null;
+  /** A student's own group: the timetable opens on it. */
+  myGroupCode?: string | null;
   onRequestsChanged: () => void;
 }) {
   const isAdmin = role === 'admin' || role === 'scheduler';
@@ -89,6 +92,10 @@ export function WeeklyPage({
   useEffect(() => {
     if (role === 'teacher' && view === 'teacher' && me) setTargetId(me.id);
   }, [role, me?.id]);
+  useEffect(() => {
+    const g = myGroupCode ? ctx?.studentGroups.find((x) => x.groupCode === myGroupCode) : undefined;
+    if (g) setTargetId(g.id);
+  }, [ctx, myGroupCode]);
 
   const maps = useMemo(() => {
     if (!ctx) return null;
@@ -205,7 +212,7 @@ export function WeeklyPage({
     if (!asking || !reason.trim()) return;
     const { label, change } = asking;
     setAsking(null);
-    void run(`ส่งคำขอ${label} ถึงฝ่ายวิชาการแล้ว — รออนุมัติ`, () => api.createRequest({ ...change, requestedBy: actor, note: reason.trim() }));
+    void run(`ส่งคำขอ${label} แล้ว — รออนุมัติ`, () => api.createRequest({ ...change, requestedBy: actor, note: reason.trim() }));
   };
   const moveTo = (o: Occurrence, date: string, period: number, roomId: string | null = null) => {
     const what = `${subjectOf(o)?.subjectCode ?? ''} (${groupsText(o)})`;
@@ -303,6 +310,16 @@ export function WeeklyPage({
   const toggleLock = (it: ScheduleItem) => {
     setMaster((xs) => xs.map((i) => (i.id === it.id ? { ...i, isLocked: !it.isLocked } : i)));
     masterSave(it.isLocked ? `ปลดล็อก ${codeOf(it)} แล้ว` : `ล็อก ${codeOf(it)} แล้ว (ย้ายถาวรไม่ได้)`, () => api.moveItem(weekly.versionId, it.id, { isLocked: !it.isLocked }));
+  };
+  /** Admin removes a subject from the timetable at once; ครู / ฝ่ายวิชาการ ask the admin with a reason. */
+  const removeSubject = (it: ScheduleItem) => {
+    const s = maps.subj.get(maps.off.get(it.offeringId)?.subjectId ?? '');
+    const what = `${s?.subjectCode ?? ''} ${s?.subjectName ?? ''}`.trim();
+    if (role !== 'admin') return ask(`ลบวิชา ${what} ออกจากตาราง (ผู้ดูแลระบบเป็นผู้อนุมัติ) `, { kind: 'delete_offering', offeringId: it.offeringId });
+    if (!window.confirm(`ลบวิชา ${what} ออกจากตารางเรียนทุกคาบและทุกสัปดาห์?
+ย้อนกลับไม่ได้ ถ้าจะสอนอีกต้องเพิ่มรายวิชาใหม่`)) return;
+    setMaster((xs) => xs.filter((i) => i.offeringId !== it.offeringId));
+    masterSave(`ลบวิชา ${what} ออกจากตารางแล้ว`, () => api.deleteOffering(it.offeringId));
   };
   const patternOf = (it: ScheduleItem) => {
     const off = maps.off.get(it.offeringId);
@@ -767,6 +784,11 @@ export function WeeklyPage({
                     {isAdmin && !selected.item.id.startsWith('tmp:') && (
                       <button type="button" onClick={() => toggleLock(selected.item)} className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium hover:bg-slate-50">
                         {selected.item.isLocked ? <Unlock className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />} {selected.item.isLocked ? 'ปลดล็อก' : 'ล็อกคาบ'}
+                      </button>
+                    )}
+                    {!selected.item.id.startsWith('tmp:') && (
+                      <button type="button" onClick={() => removeSubject(selected.item)} className="inline-flex items-center gap-1 rounded-md border border-rose-300 px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50">
+                        <Trash2 className="h-3.5 w-3.5" /> {role === 'admin' ? 'ลบวิชานี้' : 'ขอลบวิชานี้'}
                       </button>
                     )}
                   </div>

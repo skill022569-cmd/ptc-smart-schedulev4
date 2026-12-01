@@ -1,90 +1,203 @@
-import { useEffect, useState } from 'react';
-import { FileLock2, KeyRound, LogIn, Pencil, ShieldCheck, UserPlus, Users, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { BookOpenCheck, Check, FileLock2, FileUp, GraduationCap, History, KeyRound, Pencil, Plus, Search, ShieldCheck, UserCheck, UserPlus, Users, X } from 'lucide-react';
 import type { AccountRole } from '@ptc/shared';
 import { PageSkeleton } from '../components/PageSkeleton';
-import { api, type AccountView, type AdminStaff, type MaskedPrivate, type PdpaOverview, type PrivateData } from '../lib/api';
+import {
+  api,
+  type AccountView,
+  type ActivityRow,
+  type AdminStaff,
+  type MaskedPrivate,
+  type PdpaOverview,
+  type PrivateData,
+  type Registration,
+} from '../lib/api';
 
 const ROLE_TH: Record<AccountRole, string> = { admin: 'ผู้ดูแลระบบ', scheduler: 'ฝ่ายวิชาการ', teacher: 'ครูผู้สอน', student: 'นักเรียน', viewer: 'ผู้เยี่ยมชม' };
+const NEW_ROLES: AccountRole[] = ['teacher', 'student', 'scheduler', 'admin'];
 const EMPTY: PrivateData = { phone: '', address: '', birthDate: '', startDate: '', emergencyName: '', emergencyPhone: '', note: '' };
 const ABC = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const randomPassword = () => Array.from(crypto.getRandomValues(new Uint32Array(12)), (n) => ABC[n % ABC.length]).join('');
 const thDate = (iso: string) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—');
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const Alert = ({ tone, children }: { tone: 'ok' | 'err'; children: React.ReactNode }) => (
+  <div className={`anim-alert mb-3 rounded-lg border px-3 py-2 text-sm ${tone === 'ok' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-rose-200 bg-rose-50 text-rose-700'}`}>{children}</div>
+);
 
-/** Staff personal data and login accounts — only for a logged-in admin account. */
-export function PeopleAdminPage({ isRealAdmin, onLogin }: { isRealAdmin: boolean; onLogin: () => void }) {
-  const [tab, setTab] = useState<'people' | 'accounts' | 'pdpa'>('people');
+type Tab = 'teacher' | 'academic' | 'student' | 'registrations' | 'accounts' | 'pdpa' | 'log';
+const TABS: Array<[Tab, string, typeof Users]> = [
+  ['teacher', 'ครู', Users],
+  ['academic', 'ฝ่ายวิชาการ', BookOpenCheck],
+  ['student', 'นักเรียน', GraduationCap],
+  ['registrations', 'คำขอลงทะเบียน', UserCheck],
+  ['accounts', 'บัญชีผู้ใช้', KeyRound],
+  ['pdpa', 'PDPA', FileLock2],
+  ['log', 'Log การใช้งาน', History],
+];
+
+/** People (ครู / ฝ่ายวิชาการ / นักเรียน), registrations, accounts, PDPA and the activity log — admin account only. */
+export function PeopleAdminPage({ isRealAdmin }: { isRealAdmin: boolean }) {
+  const [tab, setTab] = useState<Tab>('teacher');
   if (!isRealAdmin) {
     return (
       <div className="mx-auto max-w-lg rounded-2xl border border-slate-200 bg-white p-8 text-center">
         <ShieldCheck className="mx-auto h-10 w-10 text-indigo-700" />
         <h1 className="mt-3 text-xl font-bold text-slate-900">เฉพาะบัญชีผู้ดูแลระบบ</h1>
-        <p className="mt-1 text-sm text-slate-600">ข้อมูลส่วนตัวของบุคลากรและบัญชีผู้ใช้ เปิดได้เมื่อเข้าสู่ระบบด้วยบัญชีผู้ดูแลระบบเท่านั้น การเลือกบทบาทที่มุมขวาบนไม่เพียงพอ</p>
-        <button type="button" onClick={onLogin} className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-indigo-700 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-800">
-          <LogIn className="h-4 w-4" /> เข้าสู่ระบบ
-        </button>
+        <p className="mt-1 text-sm text-slate-600">ข้อมูลบุคคลและบัญชีผู้ใช้เปิดได้ในมุมมองผู้ดูแลระบบเท่านั้น</p>
       </div>
     );
   }
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-2xl font-bold text-slate-900">บุคลากร &amp; บัญชีผู้ใช้</h1>
-        <p className="mt-1 text-sm text-slate-500">ข้อมูลส่วนตัวเก็บแบบเข้ารหัส เห็นได้เฉพาะผู้ดูแลระบบ · เพิ่มบัญชีและตั้งรหัสผ่านใหม่ได้ที่นี่</p>
+        <h1 className="text-2xl font-bold text-slate-900">บุคลากร นักเรียน &amp; บัญชีผู้ใช้</h1>
+        <p className="mt-1 text-sm text-slate-500">ข้อมูลส่วนตัวเก็บแบบเข้ารหัส เห็นได้เฉพาะผู้ดูแลระบบ · อนุมัติการลงทะเบียน · ดูความเคลื่อนไหวของทุกบัญชี</p>
       </div>
-      <div className="flex w-fit rounded-xl border border-slate-200 bg-white p-1" role="tablist">
-        {(
-          [
-            ['people', 'ข้อมูลส่วนตัวบุคลากร', Users],
-            ['accounts', 'บัญชีผู้ใช้', KeyRound],
-            ['pdpa', 'PDPA', FileLock2],
-          ] as const
-        ).map(([id, label, Icon]) => (
+      <div className="flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-white p-1" role="tablist">
+        {TABS.map(([id, label, Icon]) => (
           <button
             key={id}
             type="button"
             role="tab"
             aria-selected={tab === id}
             onClick={() => setTab(id)}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium ${tab === id ? 'bg-indigo-800 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${tab === id ? 'bg-indigo-800 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
           >
             <Icon className="h-4 w-4" /> {label}
           </button>
         ))}
       </div>
       <div key={tab} className="anim-fade">
-        {tab === 'people' ? <PeoplePanel /> : tab === 'accounts' ? <AccountsPanel /> : <PdpaPanel />}
+        {tab === 'teacher' || tab === 'academic' || tab === 'student' ? (
+          <PeoplePanel kind={tab} />
+        ) : tab === 'registrations' ? (
+          <RegistrationsPanel />
+        ) : tab === 'accounts' ? (
+          <AccountsPanel />
+        ) : tab === 'pdpa' ? (
+          <PdpaPanel />
+        ) : (
+          <LogPanel />
+        )}
       </div>
     </div>
   );
 }
 
-function PeoplePanel() {
-  const [data, setData] = useState<{ staff: AdminStaff[]; private: Record<string, MaskedPrivate> } | null>(null);
-  const [edit, setEdit] = useState<{ code: string; fullName: string; position: string; p: PrivateData } | null>(null);
+type Kind = 'teacher' | 'academic' | 'student';
+interface Row {
+  code: string;
+  name: string;
+  position: string | null;
+  groupCode: string | null;
+  department: string | null;
+}
+interface Edit {
+  isNew: boolean;
+  code: string;
+  fullName: string;
+  position: string;
+  groupCode: string;
+  p: PrivateData;
+}
+const KIND_TEXT: Record<Kind, { title: string; third: string; start: string; sample: string }> = {
+  teacher: { title: 'ครู', third: 'ตำแหน่ง / แผนก', start: 'เริ่มงาน', sample: '' },
+  academic: { title: 'ฝ่ายวิชาการ', third: 'ตำแหน่ง', start: 'เริ่มงาน', sample: 'code,full_name,position' },
+  student: { title: 'นักเรียน', third: 'กลุ่มเรียน', start: 'วันเข้าเรียน', sample: 'student_code,full_name,group_code' },
+};
+
+/** One list per kind of person, masked; the full record is fetched (and logged) only when opened. */
+function PeoplePanel({ kind }: { kind: Kind }) {
+  const [rows, setRows] = useState<Row[] | null>(null);
+  const [priv, setPriv] = useState<Record<string, MaskedPrivate>>({});
+  const [groups, setGroups] = useState<string[]>([]);
+  const [q, setQ] = useState('');
+  const [edit, setEdit] = useState<Edit | null>(null);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
-  const load = () => api.adminPeople().then(setData, (e) => setErr(e instanceof Error ? e.message : String(e)));
+  const t = KIND_TEXT[kind];
+
+  const load = async () => {
+    try {
+      if (kind === 'teacher') {
+        const d = await api.adminPeople();
+        setRows(d.staff.map((s) => ({ code: s.code, name: s.name, position: s.position, groupCode: null, department: s.department })));
+        setPriv(d.private);
+      } else {
+        const d = await api.adminDirectory(kind);
+        setRows(d.people.map((p) => ({ code: p.code, name: p.fullName, position: p.position, groupCode: p.groupCode, department: null })));
+        setPriv(d.private);
+      }
+    } catch (e) {
+      setErr(errText(e));
+    }
+  };
   useEffect(() => {
     void load();
-  }, []);
-  if (!data) return err ? <div className="anim-alert rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{err}</div> : <PageSkeleton cards={1} />;
+    if (kind === 'student') api.registerOptions().then((o) => setGroups(o.groups), () => undefined);
+  }, [kind]);
 
-  const save = async () => {
-    if (!edit) return;
+  const shown = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    const all = rows ?? [];
+    return needle ? all.filter((r) => `${r.code} ${r.name} ${r.groupCode ?? ''} ${r.position ?? ''}`.toLowerCase().includes(needle)) : all;
+  }, [rows, q]);
+
+  if (!rows) return err ? <Alert tone="err">{err}</Alert> : <PageSkeleton cards={1} />;
+
+  const run = async (send: () => Promise<string>) => {
     setBusy(true);
     setErr('');
+    setMsg('');
     try {
-      await api.saveAdminPerson(edit.code, { fullName: edit.fullName, position: edit.position || null, private: edit.p });
-      setMsg(`บันทึกข้อมูลของ ${edit.fullName} แล้ว`);
-      setEdit(null);
+      setMsg(await send());
       await load();
+      return true;
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
+      setErr(errText(e));
+      return false;
     } finally {
       setBusy(false);
     }
   };
+  const save = () =>
+    edit &&
+    run(async () => {
+      if (kind === 'teacher') await api.saveAdminPerson(edit.code, { fullName: edit.fullName, position: edit.position || null, private: edit.p });
+      else
+        await api.saveDirectoryPerson(edit.code.trim(), {
+          kind,
+          fullName: edit.fullName,
+          position: kind === 'academic' ? edit.position || 'ฝ่ายวิชาการ' : null,
+          groupCode: kind === 'student' ? edit.groupCode : null,
+          private: edit.p,
+        });
+      return `บันทึกข้อมูลของ ${edit.fullName} แล้ว`;
+    }).then((ok) => ok && setEdit(null));
+  const open = (r: Row) => {
+    setErr('');
+    api.personPrivate(r.code).then(
+      (res) => setEdit({ isNew: false, code: r.code, fullName: r.name, position: r.position ?? '', groupCode: r.groupCode ?? '', p: { ...EMPTY, ...(res.private ?? {}) } }),
+      (e) => setErr(errText(e)),
+    );
+  };
+  const importCsv = (csv: string, what: string) =>
+    run(async () => `${what}: ${(await api.importDirectory(kind as 'student' | 'academic', csv)).count.toLocaleString('th-TH')} รายการ`);
+  const loadSample = async () => {
+    const tpl = await api.importTemplates('full');
+    let csv = kind === 'student' ? tpl.people.students : tpl.people.academic;
+    if (kind === 'student') {
+      // Only the sample students whose group exists in the current college data.
+      const have = new Set(groups);
+      const [head, ...lines] = csv.split('\n');
+      const keep = lines.filter((l) => have.has(l.split(',')[2] ?? ''));
+      if (keep.length === 0) return setErr('กลุ่มเรียนในข้อมูลตัวอย่างไม่ตรงกับข้อมูลวิทยาลัยปัจจุบัน — นำเข้า 7 ไฟล์ชุด "ทั้งวิทยาลัย" ก่อน');
+      csv = [head, ...keep].join('\n');
+    }
+    await importCsv(csv, 'เพิ่มข้อมูลตัวอย่างแล้ว');
+  };
+
   const field = (key: keyof PrivateData, label: string, type = 'text', wide = false) =>
     edit && (
       <label className={`text-sm ${wide ? 'sm:col-span-2' : ''}`}>
@@ -98,26 +211,56 @@ function PeoplePanel() {
             className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
           />
         ) : (
-          <input
-            type={type}
-            value={edit.p[key]}
-            maxLength={100}
-            onChange={(e) => setEdit({ ...edit, p: { ...edit.p, [key]: e.target.value } })}
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
-          />
+          <input type={type} value={edit.p[key]} maxLength={100} onChange={(e) => setEdit({ ...edit, p: { ...edit.p, [key]: e.target.value } })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
         )}
       </label>
     );
 
   return (
     <>
-      {msg && !err && <div className="anim-alert mb-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">✓ {msg}</div>}
-      {err && <div className="anim-alert mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{err}</div>}
+      {msg && !err && <Alert tone="ok">✓ {msg}</Alert>}
+      {err && <Alert tone="err">{err}</Alert>}
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <label className="relative min-w-56 flex-1">
+          <Search className="absolute top-2.5 left-2.5 h-4 w-4 text-slate-400" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`ค้นหา${t.title} (รหัส ชื่อ ${kind === 'student' ? 'กลุ่มเรียน' : 'ตำแหน่ง'})`} className="w-full rounded-lg border border-slate-300 bg-white py-2 pr-3 pl-8 text-sm" />
+        </label>
+        <span className="text-sm text-slate-500">{shown.length.toLocaleString('th-TH')} คน</span>
+        {kind !== 'teacher' && (
+          <>
+            <button
+              type="button"
+              onClick={() => setEdit({ isNew: true, code: '', fullName: '', position: kind === 'academic' ? 'ฝ่ายวิชาการ' : '', groupCode: groups[0] ?? '', p: { ...EMPTY } })}
+              className="inline-flex items-center gap-1 rounded-lg bg-indigo-700 px-3 py-2 text-sm font-semibold text-white hover:bg-indigo-800"
+            >
+              <Plus className="h-4 w-4" /> เพิ่ม{t.title}
+            </button>
+            <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50" title={`หัวตาราง: ${t.sample}`}>
+              <FileUp className="h-4 w-4" /> นำเข้า CSV
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (f) void f.text().then((csv) => importCsv(csv, `นำเข้า ${f.name} แล้ว`));
+                }}
+              />
+            </label>
+            {rows.length === 0 && (
+              <button type="button" disabled={busy} onClick={() => void loadSample()} className="rounded-lg border border-gold-500 bg-gold-100 px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-gold-200 disabled:opacity-50">
+                {busy ? 'กำลังเพิ่ม…' : 'ใช้ข้อมูลตัวอย่าง'}
+              </button>
+            )}
+          </>
+        )}
+      </div>
       <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
         <table className="w-full text-sm">
           <thead className="bg-indigo-900 text-left text-white">
             <tr>
-              {['รหัส', 'ชื่อ-นามสกุล', 'ตำแหน่ง', 'โทรศัพท์', 'เริ่มงาน', 'ผู้ติดต่อฉุกเฉิน', ''].map((h) => (
+              {['รหัส', 'ชื่อ-นามสกุล', t.third, 'โทรศัพท์', t.start, 'ผู้ติดต่อฉุกเฉิน', ''].map((h) => (
                 <th key={h} className="px-3 py-2 font-semibold">
                   {h}
                 </th>
@@ -125,37 +268,35 @@ function PeoplePanel() {
             </tr>
           </thead>
           <tbody className="anim-stagger">
-            {data.staff.map((s) => {
-              const p = data.private[s.code];
+            {shown.slice(0, 300).map((r) => {
+              const p = priv[r.code];
               return (
-                <tr key={s.code} className="border-t border-slate-100 transition-colors hover:bg-indigo-50/40">
-                  <td className="px-3 py-2 font-mono text-xs text-slate-500">{s.code}</td>
-                  <td className="px-3 py-2 font-medium text-slate-900">{s.name}</td>
-                  <td className="px-3 py-2 text-slate-600">{s.position ?? '—'}</td>
+                <tr key={r.code} className="border-t border-slate-100 transition-colors hover:bg-indigo-50/40">
+                  <td className="px-3 py-2 font-mono text-xs text-slate-500">{r.code}</td>
+                  <td className="px-3 py-2 font-medium text-slate-900">{r.name}</td>
+                  <td className="px-3 py-2 text-slate-600">{kind === 'student' ? r.groupCode : [r.position, r.department].filter(Boolean).join(' · ') || '—'}</td>
                   <td className="px-3 py-2 tabular-nums text-slate-700">{p?.phone || '—'}</td>
                   <td className="px-3 py-2 text-slate-600">{thDate(p?.startDate ?? '')}</td>
                   <td className="px-3 py-2 text-slate-600">{p?.emergencyName || '—'}</td>
                   <td className="px-3 py-2 text-right">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setErr('');
-                        // The full record is fetched on purpose (and logged) only when someone opens it.
-                        api.personPrivate(s.code).then(
-                          (r) => setEdit({ code: s.code, fullName: s.name, position: s.position ?? '', p: { ...EMPTY, ...(r.private ?? {}) } }),
-                          (e) => setErr(e instanceof Error ? e.message : String(e)),
-                        );
-                      }}
-                      className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium hover:bg-slate-50"
-                    >
+                    <button type="button" onClick={() => open(r)} className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium hover:bg-slate-50">
                       <Pencil className="h-3.5 w-3.5" /> แก้ไข
                     </button>
                   </td>
                 </tr>
               );
             })}
+            {shown.length === 0 && (
+              <tr>
+                <td colSpan={7} className="px-3 py-8 text-center text-slate-500">
+                  ยังไม่มีข้อมูล{t.title}
+                  {kind !== 'teacher' && ' — เพิ่มทีละคน นำเข้า CSV หรือใช้ข้อมูลตัวอย่าง'}
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
+        {shown.length > 300 && <p className="border-t border-slate-100 px-3 py-2 text-xs text-slate-500">แสดง 300 จาก {shown.length.toLocaleString('th-TH')} คน — พิมพ์ค้นหาเพื่อกรอง</p>}
       </div>
 
       {edit && (
@@ -169,31 +310,51 @@ function PeoplePanel() {
           >
             <div className="flex items-start justify-between">
               <h2 id="person-title" className="text-lg font-bold text-slate-900">
-                ข้อมูลส่วนตัว · {edit.code}
+                {edit.isNew ? `เพิ่ม${t.title}` : `ข้อมูล${t.title} · ${edit.code}`}
               </h2>
               <button type="button" onClick={() => setEdit(null)} className="rounded p-1 text-slate-400 hover:bg-slate-100" aria-label="ปิด">
                 <X className="h-5 w-5" />
               </button>
             </div>
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {edit.isNew && (
+                <label className="text-sm">
+                  <span className="font-medium text-slate-700">{kind === 'student' ? 'รหัสนักเรียน' : 'รหัสบุคลากร'}</span>
+                  <input required pattern="[A-Za-z0-9._-]{3,20}" value={edit.code} onChange={(e) => setEdit({ ...edit, code: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono" />
+                </label>
+              )}
               <label className="text-sm">
                 <span className="font-medium text-slate-700">ชื่อ-นามสกุล</span>
                 <input required minLength={2} maxLength={150} value={edit.fullName} onChange={(e) => setEdit({ ...edit, fullName: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
               </label>
-              <label className="text-sm">
-                <span className="font-medium text-slate-700">ตำแหน่ง</span>
-                <input maxLength={100} value={edit.position} onChange={(e) => setEdit({ ...edit, position: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
-              </label>
+              {kind === 'student' ? (
+                <label className="text-sm">
+                  <span className="font-medium text-slate-700">กลุ่มเรียน</span>
+                  <select required value={edit.groupCode} onChange={(e) => setEdit({ ...edit, groupCode: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2">
+                    <option value="">เลือก…</option>
+                    {groups.map((g) => (
+                      <option key={g} value={g}>
+                        {g}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : (
+                <label className="text-sm">
+                  <span className="font-medium text-slate-700">ตำแหน่ง</span>
+                  <input maxLength={100} value={edit.position} onChange={(e) => setEdit({ ...edit, position: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+                </label>
+              )}
               {field('phone', 'เบอร์โทรศัพท์', 'tel')}
               {field('birthDate', 'วันเกิด', 'date')}
-              {field('startDate', 'วันที่เริ่มงาน', 'date')}
-              <span className="hidden sm:block" />
-              {field('emergencyName', 'ผู้ติดต่อฉุกเฉิน')}
+              {field('startDate', kind === 'student' ? 'วันเข้าเรียน' : 'วันที่เริ่มงาน', 'date')}
+              {field('emergencyName', kind === 'student' ? 'ผู้ปกครอง / ผู้ติดต่อฉุกเฉิน' : 'ผู้ติดต่อฉุกเฉิน')}
               {field('emergencyPhone', 'เบอร์ผู้ติดต่อฉุกเฉิน', 'tel')}
               {field('address', 'ที่อยู่', 'text', true)}
               {field('note', 'หมายเหตุ', 'text', true)}
             </div>
             <p className="mt-2 text-[11px] text-slate-500">ข้อมูลส่วนตัวถูกเข้ารหัสก่อนบันทึก · การเปิดดูและแก้ไขถูกบันทึกในแท็บ PDPA</p>
+            {err && <p className="anim-alert mt-2 rounded bg-rose-50 p-2 text-xs text-rose-700">{err}</p>}
             <div className="mt-4 flex justify-end gap-2">
               <button type="button" onClick={() => setEdit(null)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm">
                 ยกเลิก
@@ -206,6 +367,214 @@ function PeoplePanel() {
         </div>
       )}
     </>
+  );
+}
+
+/** Self-registrations waiting for approval: approving creates the account with the password the person chose. */
+function RegistrationsPanel() {
+  const [list, setList] = useState<Registration[] | null>(null);
+  const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+  const [busyId, setBusyId] = useState('');
+  const load = () => api.adminRegistrations().then((r) => setList(r.registrations), (e) => setErr(errText(e)));
+  useEffect(() => {
+    void load();
+  }, []);
+  if (!list) return err ? <Alert tone="err">{err}</Alert> : <PageSkeleton cards={1} />;
+  const decide = async (r: Registration, approve: boolean) => {
+    setBusyId(r.id);
+    setErr('');
+    setMsg('');
+    try {
+      await api.decideRegistration(r.id, approve);
+      setMsg(approve ? `อนุมัติ ${r.username} แล้ว — เข้าสู่ระบบด้วยรหัสผ่านที่ตั้งไว้ตอนลงทะเบียนได้ทันที` : `ปฏิเสธคำขอของ ${r.username} แล้ว`);
+      await load();
+    } catch (e) {
+      setErr(errText(e));
+    } finally {
+      setBusyId('');
+    }
+  };
+  const pending = list.filter((r) => r.status === 'pending');
+  return (
+    <div className="space-y-3">
+      {msg && !err && <Alert tone="ok">✓ {msg}</Alert>}
+      {err && <Alert tone="err">{err}</Alert>}
+      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+        <table className="w-full text-sm">
+          <thead className="bg-indigo-900 text-left text-white">
+            <tr>
+              {['ส่งเมื่อ', 'ชื่อ-นามสกุล', 'บทบาท', 'รหัส / กลุ่ม', 'ชื่อผู้ใช้', 'สถานะ'].map((h) => (
+                <th key={h} className="px-3 py-2 font-semibold">
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="anim-stagger">
+            {[...pending, ...list.filter((r) => r.status !== 'pending')].map((r) => (
+              <tr key={r.id} className="border-t border-slate-100">
+                <td className="px-3 py-2 text-xs text-slate-500">{r.createdAt ? new Date(r.createdAt).toLocaleString('th-TH') : '—'}</td>
+                <td className="px-3 py-2 font-medium text-slate-900">{r.fullName}</td>
+                <td className="px-3 py-2">{ROLE_TH[r.role]}</td>
+                <td className="px-3 py-2 font-mono text-xs text-slate-600">{[r.personCode, r.groupCode].filter(Boolean).join(' · ') || '—'}</td>
+                <td className="px-3 py-2 font-mono">{r.username}</td>
+                <td className="px-3 py-2">
+                  {r.status === 'pending' ? (
+                    <div className="flex gap-1">
+                      <button type="button" disabled={busyId === r.id} onClick={() => void decide(r, true)} className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
+                        <Check className="h-3.5 w-3.5" /> อนุมัติ
+                      </button>
+                      <button type="button" disabled={busyId === r.id} onClick={() => void decide(r, false)} className="inline-flex items-center gap-1 rounded-md border border-rose-300 px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50">
+                        <X className="h-3.5 w-3.5" /> ปฏิเสธ
+                      </button>
+                    </div>
+                  ) : (
+                    <span className={`rounded px-1.5 py-0.5 text-xs font-semibold ${r.status === 'approved' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
+                      {r.status === 'approved' ? 'อนุมัติแล้ว' : 'ปฏิเสธแล้ว'}
+                    </span>
+                  )}
+                </td>
+              </tr>
+            ))}
+            {list.length === 0 && (
+              <tr>
+                <td colSpan={6} className="px-3 py-8 text-center text-slate-500">
+                  ยังไม่มีคำขอลงทะเบียน
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+const LOG_TH: Record<string, string> = {
+  login: 'เข้าสู่ระบบ',
+  login_failed: 'เข้าสู่ระบบไม่สำเร็จ',
+  logout: 'ออกจากระบบ',
+  register_request: 'ส่งคำขอลงทะเบียน',
+  create_account: 'สร้างบัญชี',
+  reset_password: 'ตั้งรหัสผ่านใหม่',
+  change_own_password: 'เปลี่ยนรหัสผ่านตนเอง',
+  add_subject: 'เพิ่มรายวิชา',
+  delete_offering: 'ลบวิชาออกจากตาราง',
+  view_private_data: 'เปิดดูข้อมูลส่วนตัว',
+  update_private_data: 'แก้ไขข้อมูลส่วนตัว',
+  export_my_data: 'ดาวน์โหลดข้อมูลของตนเอง',
+  consent_given: 'ให้ความยินยอม PDPA',
+  consent_withdrawn: 'ถอนความยินยอม PDPA',
+};
+/** Plain Thai for an API call such as "POST /weekly/requests/:id/decide". */
+const ROUTE_TH: Array<[RegExp, string]> = [
+  [/^POST \/runs/, 'สั่งจัดตารางอัตโนมัติ'],
+  [/^POST \/import\/commit/, 'นำเข้าข้อมูล 7 ไฟล์'],
+  [/^POST \/import\/preview/, 'ตรวจไฟล์นำเข้า'],
+  [/^POST \/weekly\/requests\/:id\/decide/, 'ตัดสินคำขอปรับตาราง'],
+  [/^POST \/weekly\/requests/, 'ส่งคำขอปรับตาราง'],
+  [/^POST \/weekly\/exceptions/, 'ย้าย/งดสอนรายสัปดาห์'],
+  [/^DELETE \/weekly\/exceptions/, 'คืนคาบตามตารางหลัก'],
+  [/^POST \/weekly\/swap/, 'สลับคาบรายสัปดาห์'],
+  [/^PUT \/weekly\/lesson-plans/, 'แก้หน่วยการเรียน'],
+  [/^POST \/schedule\/offerings\/:id\/delete/, 'ลบวิชาออกจากตาราง'],
+  [/^POST \/schedule\/.*\/split/, 'แบ่งคาบ'],
+  [/^POST \/schedule\/.*\/join/, 'รวมคาบ'],
+  [/^POST \/schedule\/.*\/items-batch/, 'ย้าย/สลับถาวร'],
+  [/^PATCH \/schedule\//, 'แก้คาบในตารางหลัก'],
+  [/^POST \/issues\/:id\/apply/, 'อนุมัติการลา/ปัญหา'],
+  [/^POST \/issues\/:id\/reject/, 'ไม่อนุมัติการลา/ปัญหา'],
+  [/^POST \/issues/, 'แจ้งปัญหา/ขอลา'],
+  [/^POST \/rooms/, 'เพิ่มห้อง'],
+  [/^POST \/subjects/, 'เพิ่มรายวิชา'],
+  [/^POST \/versions\/:id\/publish/, 'เผยแพร่ตาราง'],
+  [/^(PUT|POST) \/admin\/directory/, 'แก้ไขข้อมูลนักเรียน/ฝ่ายวิชาการ'],
+  [/^PUT \/admin\/people/, 'แก้ไขข้อมูลครู'],
+  [/^POST \/admin\/accounts/, 'จัดการบัญชีผู้ใช้'],
+  [/^POST \/admin\/registrations/, 'ตัดสินคำขอลงทะเบียน'],
+  [/^PUT \/staff\//, 'แก้โปรไฟล์ครู'],
+  [/^POST \/pdpa/, 'PDPA'],
+];
+const describeLog = (action: string) => LOG_TH[action] ?? ROUTE_TH.find(([re]) => re.test(action))?.[1] ?? action;
+
+/** Who signed in, failed to, and changed what — every account, newest first. */
+function LogPanel() {
+  const [rows, setRows] = useState<ActivityRow[] | null>(null);
+  const [q, setQ] = useState('');
+  const [err, setErr] = useState('');
+  const load = (query = q) => api.adminLogs(query).then((r) => setRows(r.logs), (e) => setErr(errText(e)));
+  useEffect(() => {
+    void load('');
+  }, []);
+  return (
+    <div className="space-y-3">
+      <form
+        className="flex flex-wrap items-center gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void load();
+        }}
+      >
+        <label className="relative min-w-56 flex-1">
+          <Search className="absolute top-2.5 left-2.5 h-4 w-4 text-slate-400" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="ค้นหาชื่อผู้ใช้ หรือการกระทำ เช่น login" className="w-full rounded-lg border border-slate-300 bg-white py-2 pr-3 pl-8 text-sm" />
+        </label>
+        <button type="submit" className="rounded-lg bg-indigo-700 px-3 py-2 text-sm font-semibold text-white hover:bg-indigo-800">
+          ค้นหา
+        </button>
+      </form>
+      {err && <Alert tone="err">{err}</Alert>}
+      {!rows ? (
+        <PageSkeleton cards={1} />
+      ) : (
+        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+          <table className="w-full text-sm">
+            <thead className="bg-indigo-900 text-left text-white">
+              <tr>
+                {['เวลา', 'บัญชี', 'การกระทำ', 'รายละเอียด'].map((h) => (
+                  <th key={h} className="px-3 py-2 font-semibold">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => {
+                const d = r.detail ?? {};
+                const status = typeof d.status === 'number' ? d.status : null;
+                const failed = r.action === 'login_failed' || (status !== null && status >= 400);
+                return (
+                  <tr key={r.id} className="border-t border-slate-100">
+                    <td className="px-3 py-2 text-xs whitespace-nowrap text-slate-500">{r.at ? new Date(r.at).toLocaleString('th-TH') : '—'}</td>
+                    <td className="px-3 py-2">
+                      <span className="font-mono">{r.username ?? '—'}</span>
+                      {r.role && <span className="ml-1 text-xs text-slate-500">({ROLE_TH[r.role as AccountRole] ?? r.role})</span>}
+                    </td>
+                    <td className="px-3 py-2">
+                      <span className={failed ? 'font-semibold text-rose-700' : 'text-slate-800'}>{describeLog(r.action)}</span>
+                      {status !== null && <span className={`ml-1 rounded px-1 text-[10px] ${failed ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'}`}>{failed ? 'ไม่สำเร็จ' : 'สำเร็จ'}</span>}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-slate-500">
+                      {[typeof d.ip === 'string' && d.ip ? `IP ${d.ip}` : '', r.entity && r.entity !== 'activity' ? r.entity : '', typeof d.subjectCode === 'string' ? d.subjectCode : '']
+                        .filter(Boolean)
+                        .join(' · ') || '—'}
+                    </td>
+                  </tr>
+                );
+              })}
+              {rows.length === 0 && (
+                <tr>
+                  <td colSpan={4} className="px-3 py-8 text-center text-slate-500">
+                    ไม่พบรายการ
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -261,7 +630,7 @@ function AccountsPanel() {
           <table className="w-full text-sm">
             <thead className="bg-indigo-900 text-left text-white">
               <tr>
-                {['ชื่อผู้ใช้', 'บทบาท', 'ผูกกับบุคลากร', 'เข้าใช้ล่าสุด', ''].map((h) => (
+                {['ชื่อผู้ใช้', 'บทบาท', 'ผูกกับ', 'เข้าใช้ล่าสุด', ''].map((h) => (
                   <th key={h} className="px-3 py-2 font-semibold">
                     {h}
                   </th>
@@ -273,7 +642,7 @@ function AccountsPanel() {
                 <tr key={a.id} className="border-t border-slate-100 transition-colors hover:bg-indigo-50/40">
                   <td className="px-3 py-2 font-mono text-slate-900">{a.username}</td>
                   <td className="px-3 py-2">{ROLE_TH[a.role]}</td>
-                  <td className="px-3 py-2 text-slate-600">{a.staffName ?? '—'}</td>
+                  <td className="px-3 py-2 text-slate-600">{[a.personCode, a.staffName].filter(Boolean).join(' · ') || '—'}</td>
                   <td className="px-3 py-2 text-xs text-slate-500">{a.lastLoginAt ? new Date(a.lastLoginAt.replace(' ', 'T') + 'Z').toLocaleString('th-TH') : 'ยังไม่เคย'}</td>
                   <td className="px-3 py-2 text-right">
                     {resetFor?.id === a.id ? (
@@ -342,25 +711,32 @@ function AccountsPanel() {
         </label>
         <label className="block text-sm">
           <span className="font-medium text-slate-700">บทบาท</span>
-          <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as AccountRole })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2">
-            {(Object.keys(ROLE_TH) as AccountRole[]).map((r) => (
+          <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as AccountRole, staffCode: '' })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2">
+            {NEW_ROLES.map((r) => (
               <option key={r} value={r}>
                 {ROLE_TH[r]}
               </option>
             ))}
           </select>
         </label>
-        <label className="block text-sm">
-          <span className="font-medium text-slate-700">ผูกกับบุคลากร {form.role === 'teacher' ? '(ครูเห็นตารางของตน)' : '(ไม่บังคับ)'}</span>
-          <select value={form.staffCode} onChange={(e) => setForm({ ...form, staffCode: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2">
-            <option value="">— ไม่ผูก —</option>
-            {staff.map((s) => (
-              <option key={s.code} value={s.code}>
-                {s.code} · {s.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        {form.role === 'student' || form.role === 'scheduler' ? (
+          <label className="block text-sm">
+            <span className="font-medium text-slate-700">{form.role === 'student' ? 'รหัสนักเรียน (ต้องมีในแท็บนักเรียน)' : 'รหัสบุคลากร (ไม่บังคับ)'}</span>
+            <input value={form.staffCode} maxLength={20} onChange={(e) => setForm({ ...form, staffCode: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono" />
+          </label>
+        ) : (
+          <label className="block text-sm">
+            <span className="font-medium text-slate-700">ผูกกับครู {form.role === 'teacher' ? '(ครูเห็นตารางของตน)' : '(ไม่บังคับ)'}</span>
+            <select value={form.staffCode} onChange={(e) => setForm({ ...form, staffCode: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2">
+              <option value="">— ไม่ผูก —</option>
+              {staff.map((s) => (
+                <option key={s.code} value={s.code}>
+                  {s.code} · {s.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <label className="block text-sm">
           <span className="font-medium text-slate-700">รหัสผ่าน (อย่างน้อย 8 ตัว)</span>
           <div className="mt-1 flex gap-1">

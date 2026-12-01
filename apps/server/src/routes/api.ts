@@ -25,7 +25,6 @@ import { resolveProjectFile } from '../db/env';
 import { scenarioToDataset7Files } from '../db/scenario-builder';
 import {
   accounts,
-  auditLogs,
   challengeRules,
   importJobs,
   issueReports,
@@ -43,7 +42,10 @@ import {
   runRepair,
 } from '../engine';
 import { verifyPassword } from '../lib/password';
-import { isPublicDemoMode, signAuthToken } from '../middleware/auth';
+import { requireRole, signAuthToken } from '../middleware/auth';
+import { activityLogger, listActivity, logActivity } from '../services/activity.service';
+import { decideRegistration, findPerson, listRegistrations, register, RegisterInput, registerOptions, resolveLinks } from '../services/people.service';
+import { isRealAdmin } from '../services/accounts.service';
 import { exportCompetitionOutputCsv, exportTimetableCsv } from '../services/export/csv';
 import { exportTimetableExcel } from '../services/export/excel';
 import { exportTimetablePdf } from '../services/export/pdf';
@@ -63,6 +65,19 @@ import {
 import { applySegmentPlan, loadExceptionsFor, planJoin, planSplit, withPlan, type SegmentPlan } from '../services/segments.service';
 import { ensureLoginAccounts, RETIRED_USERNAMES } from '../services/accounts.service';
 import { SCENARIOS_CATALOG_25 } from '../data/scenarios-catalog';
+
+/** Fictional ฝ่ายวิชาการ staff for the sample people list. */
+const SAMPLE_ACADEMIC = [
+  'code,full_name,position',
+  'AC001,นางสาวกมลวรรณ ศรีสุข,รองผู้อำนวยการฝ่ายวิชาการ',
+  'AC002,นายธีรวัฒน์ ใจดี,หัวหน้างานพัฒนาหลักสูตรการเรียนการสอน',
+  'AC003,นางพรทิพย์ บุญมา,หัวหน้างานทะเบียน',
+  'AC004,นายสุรเชษฐ์ แก้วมณี,หัวหน้างานวัดผลและประเมินผล',
+  'AC005,นางสาวอรอุมา ทองดี,หัวหน้างานวิทยบริการและห้องสมุด',
+  'AC006,นายณัฐพล รุ่งเรือง,เจ้าหน้าที่งานตารางสอน',
+  'AC007,นางสาวปิยนุช พรหมมา,เจ้าหน้าที่งานทะเบียน',
+  'AC008,นายวีระพงษ์ สายทอง,หัวหน้างานสื่อการเรียนการสอน',
+].join('\n');
 
 function strParam(v: string | string[] | undefined): string {
   return Array.isArray(v) ? (v[0] ?? '') : (v ?? '');
@@ -202,15 +217,34 @@ export function createApiRouter(): Router {
         database: dbInfo.database,
         dbVersion: dbInfo.version,
         tableCount: dbInfo.tableCount,
-        publicDemoMode: isPublicDemoMode(),
       });
     } catch (err) {
       res.status(500).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
     }
   });
 
-  router.get('/auth/me', (req: Request, res: Response) => {
-    res.json({ user: req.user ?? null, publicDemoMode: isPublicDemoMode() });
+  // A student's own group (from the people directory) lets the timetable open on it.
+  router.get('/auth/me', async (req: Request, res: Response) => {
+    const u = req.user;
+    const person = u?.studentId ? await findPerson(u.studentId).catch(() => null) : null;
+    res.json({ user: u ? { ...u, groupCode: person?.groupCode ?? null, fullName: person?.fullName ?? null } : null });
+  });
+
+  router.get('/auth/register-options', async (_req: Request, res: Response) => {
+    res.json(await registerOptions());
+  });
+
+  // Self-registration for ครู / นักเรียน / ฝ่ายวิชาการ (never admin): waits for an admin to approve.
+  router.post('/auth/register', async (req: Request, res: Response) => {
+    const parsed = RegisterInput.safeParse(req.body);
+    if (!parsed.success) return void res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'ข้อมูลไม่ถูกต้อง' });
+    try {
+      await register(parsed.data);
+      await logActivity(req, 'register_request', { username: parsed.data.username, role: parsed.data.role }, null);
+      res.json({ ok: true });
+    } catch (e) {
+      res.status(400).json({ error: e instanceof Error ? e.message : String(e) });
+    }
   });
 
   router.post('/auth/login', async (req: Request, res: Response) => {
@@ -221,24 +255,53 @@ export function createApiRouter(): Router {
     }
     const { username, password } = parsed.data;
     await ensureLoginAccounts();
-    if (RETIRED_USERNAMES.includes(username)) return void res.status(401).json({ error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' });
-    const found = await db.select().from(accounts).where(eq(accounts.username, username)).limit(1);
+    const found = RETIRED_USERNAMES.includes(username) ? [] : await db.select().from(accounts).where(eq(accounts.username, username)).limit(1);
     const acc = found[0];
-    if (!acc || !verifyPassword(password, acc.passwordHash)) {
+    if (!acc || acc.role === 'viewer' || !verifyPassword(password, acc.passwordHash)) {
+      await logActivity(req, 'login_failed', { username: username.slice(0, 50) }, acc?.id ?? null);
       res.status(401).json({ error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' });
       return;
     }
+    const links = await resolveLinks(acc);
     const userPayload = {
       accountId: acc.id,
       username: acc.username,
       role: acc.role,
-      staffId: acc.staffId,
-      studentId: acc.studentId,
+      staffId: links.staffId,
+      studentId: links.studentId,
     };
+    await logActivity(req, 'login', { username: acc.username, role: acc.role }, acc.id);
     await db.update(accounts).set({ lastLoginAt: parseTimestamp() } as never).where(eq(accounts.id, acc.id));
     const token = signAuthToken(userPayload);
     res.json({ token, user: { ...userPayload, isPublicGuest: false } });
   });
+
+  // Everything below needs a signed-in account.
+  router.use((req: Request, res: Response, next) => {
+    if (!req.user) return void res.status(401).json({ error: 'กรุณาเข้าสู่ระบบ' });
+    next();
+  });
+  router.use(activityLogger);
+
+  router.post('/auth/logout', async (req: Request, res: Response) => {
+    await logActivity(req, 'logout', { username: req.user!.username });
+    res.json({ ok: true });
+  });
+
+  // Who may change what. Auto-scheduling, imports and publishing are admin-only; timetable edits admin / ฝ่ายวิชาการ.
+  const adminOnly = requireRole('admin');
+  const managers = requireRole('admin', 'scheduler');
+  router.get('/import/templates', adminOnly);
+  router.post(
+    ['/runs', '/benchmark', '/scenarios/:code/load', '/import/preview', '/import/commit', '/versions/:id/publish', '/challenge/rules', '/challenge/evaluate', '/challenge/apply'],
+    adminOnly,
+  );
+  router.delete('/challenge/rules/:id', adminOnly);
+  router.patch('/schedule/:versionId/items/:itemId', managers);
+  router.post(
+    ['/schedule/:versionId/items-batch', '/schedule/:versionId/items/:itemId/split', '/schedule/:versionId/items/:itemId/join', '/schedule/:versionId/items/:itemId/fix-options'],
+    managers,
+  );
 
   // ---- Dashboard & Reference Catalog --------------------------------------
   router.get('/dashboard', async (req: Request, res: Response) => {
@@ -368,12 +431,17 @@ export function createApiRouter(): Router {
   });
 
   // ---- Data Import & Data Check --------------------------------------------
-  router.get('/import/templates', async (_req: Request, res: Response) => {
-    const file = resolveProjectFile('scenarios', 'Q01.json');
-    const q01 = JSON.parse(await readFile(file, 'utf8')) as ScenarioDataset;
-    const csvFiles = scenarioToDataset7Files(q01);
+  // Sample data: `small` = one department (Q01), `full` = the whole college (Q21: 10 departments, 60 groups,
+  // 120 teachers, 70 rooms). Also sample student and ฝ่ายวิชาการ lists for the people directory.
+  router.get('/import/templates', async (req: Request, res: Response) => {
+    const full = req.query.set === 'full';
+    const q = JSON.parse(await readFile(resolveProjectFile('scenarios', full ? 'Q21.json' : 'Q01.json'), 'utf8')) as ScenarioDataset;
+    const groupCode = new Map(q.tables.student_groups.map((g) => [g.id, g.groupCode]));
+    const students = ['student_code,full_name,group_code', ...q.tables.students.map((s) => `${s.studentCode},${s.fullName},${groupCode.get(s.groupId) ?? ''}`)].join('\n');
     res.json({
-      files: csvFiles,
+      set: full ? 'full' : 'small',
+      files: scenarioToDataset7Files(q),
+      people: { students, academic: SAMPLE_ACADEMIC },
       defaultMapping: DEFAULT_COLUMN_MAPPING,
     });
   });
@@ -1047,9 +1115,26 @@ export function createApiRouter(): Router {
   registerWeeklyRoutes(router, strParam);
   registerAdminRoutes(router, strParam);
 
-  router.get('/audit-logs', async (_req: Request, res: Response) => {
-    const rows = await db.select().from(auditLogs).limit(100);
-    res.json({ logs: rows });
+  // Activity of every account (sign-ins, changes, PDPA access): admin only.
+  router.get('/admin/logs', async (req: Request, res: Response) => {
+    if (!(await isRealAdmin(req.user))) return void res.status(403).json({ error: 'เฉพาะบัญชีผู้ดูแลระบบเท่านั้น' });
+    res.json({ logs: await listActivity({ q: strParam(req.query.q as string | undefined), limit: Number(req.query.limit) || 300 }) });
+  });
+
+  router.get('/admin/registrations', async (req: Request, res: Response) => {
+    if (!(await isRealAdmin(req.user))) return void res.status(403).json({ error: 'เฉพาะบัญชีผู้ดูแลระบบเท่านั้น' });
+    res.json({ registrations: await listRegistrations() });
+  });
+  router.post('/admin/registrations/:id', async (req: Request, res: Response) => {
+    if (!(await isRealAdmin(req.user))) return void res.status(403).json({ error: 'เฉพาะบัญชีผู้ดูแลระบบเท่านั้น' });
+    const parsed = z.object({ approve: z.boolean() }).safeParse(req.body);
+    if (!parsed.success) return void res.status(400).json({ error: 'ข้อมูลไม่ถูกต้อง' });
+    try {
+      await decideRegistration(strParam(req.params.id), parsed.data.approve, req.user!.accountId);
+      res.json({ ok: true });
+    } catch (e) {
+      res.status(400).json({ error: e instanceof Error ? e.message : String(e) });
+    }
   });
 
   return router;
