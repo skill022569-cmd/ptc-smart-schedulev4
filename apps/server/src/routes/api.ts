@@ -52,6 +52,7 @@ import { DEFAULT_COLUMN_MAPPING, parseDataset7, validateDataset7 } from '../serv
 import { saveScheduleVersionAtomic, updateScheduleItemsAtomic } from '../services/occupancy.service';
 import { getItemHistory, getStaffProfile, saveStaffProfile } from '../services/staff-profile.service';
 import { registerWeeklyRoutes } from './weekly';
+import { registerAdminRoutes } from './admin';
 import {
   commitDataset7ToDb,
   evaluateWorkspaceCached,
@@ -234,6 +235,7 @@ export function createApiRouter(): Router {
       staffId: acc.staffId,
       studentId: acc.studentId,
     };
+    await db.update(accounts).set({ lastLoginAt: parseTimestamp() } as never).where(eq(accounts.id, acc.id));
     const token = signAuthToken(userPayload);
     res.json({ token, user: { ...userPayload, isPublicGuest: false } });
   });
@@ -1043,6 +1045,7 @@ export function createApiRouter(): Router {
   });
 
   registerWeeklyRoutes(router, strParam);
+  registerAdminRoutes(router, strParam);
 
   router.get('/audit-logs', async (_req: Request, res: Response) => {
     const rows = await db.select().from(auditLogs).limit(100);

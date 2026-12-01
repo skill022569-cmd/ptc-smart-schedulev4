@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import type { AccountRole } from '@ptc/shared';
@@ -20,7 +21,19 @@ declare global {
   }
 }
 
-const getJwtSecret = (): string => process.env.JWT_SECRET || 'dev-practice-secret';
+const SAMPLE_SECRET = 'dev-practice-secret';
+let jwtSecret: string | null = null;
+/**
+ * The repo is public, so its sample secret must never sign real logins: when JWT_SECRET is unset or still the
+ * sample, derive a key from the private database URL instead (local dev without a database keeps the sample).
+ */
+const getJwtSecret = (): string =>
+  (jwtSecret ??= (() => {
+    const configured = process.env.JWT_SECRET;
+    if (configured && configured !== SAMPLE_SECRET) return configured;
+    const db = process.env.DATABASE_URL;
+    return db ? createHash('sha256').update(`ptc-jwt|${db}`).digest('hex') : SAMPLE_SECRET;
+  })());
 export const isPublicDemoMode = (): boolean => process.env.PUBLIC_DEMO_MODE !== 'false';
 
 export function signAuthToken(user: Omit<AuthUser, 'isPublicGuest'>): string {

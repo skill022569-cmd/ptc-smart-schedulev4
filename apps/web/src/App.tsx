@@ -1,6 +1,9 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
+  BookOpen,
+  KeyRound,
+  UserCog,
   Activity,
   Calendar,
   CalendarDays,
@@ -29,6 +32,8 @@ const TimetableViewsPage = lazy(() => import('./pages/TimetableViewsPage').then(
 const ApprovalsPage = lazy(() => import('./pages/ApprovalsPage').then((m) => ({ default: m.ApprovalsPage })));
 const IssueReportPage = lazy(() => import('./pages/IssueReportPage').then((m) => ({ default: m.IssueReportPage })));
 
+const PeopleAdminPage = lazy(() => import('./pages/PeopleAdminPage').then((m) => ({ default: m.PeopleAdminPage })));
+const SubjectsPage = lazy(() => import('./pages/SubjectsPage').then((m) => ({ default: m.SubjectsPage })));
 const StaffPage = lazy(() => import('./pages/StaffPage').then((m) => ({ default: m.StaffPage })));
 const WeeklyPage = lazy(() => import('./pages/WeeklyPage').then((m) => ({ default: m.WeeklyPage })));
 
@@ -68,7 +73,11 @@ const NAV_SECTIONS: Array<{ title: string; items: NavItem[] }> = [
   },
   {
     title: 'ข้อมูลวิทยาลัย',
-    items: [{ id: 'staff', label: 'รายชื่อบุคลากร', icon: <Users className="h-4 w-4" /> }],
+    items: [
+      { id: 'staff', label: 'รายชื่อบุคลากร', icon: <Users className="h-4 w-4" /> },
+      { id: 'subjects', label: 'รายวิชา', icon: <BookOpen className="h-4 w-4" /> },
+      { id: 'people', label: 'บุคลากร & บัญชีผู้ใช้', icon: <UserCog className="h-4 w-4" /> },
+    ],
   },
 ];
 
@@ -106,6 +115,24 @@ export function App() {
   const [session, setSession] = useState<AuthSession | null>(null);
 
   const [loginOpen, setLoginOpen] = useState(false);
+  const [pwOpen, setPwOpen] = useState(false);
+  const [pwForm, setPwForm] = useState({ current: '', next: '', again: '' });
+  const [pwMsg, setPwMsg] = useState('');
+  const [pwBusy, setPwBusy] = useState(false);
+  const changePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (pwForm.next !== pwForm.again) return setPwMsg('รหัสผ่านใหม่ 2 ช่องไม่ตรงกัน');
+    setPwBusy(true);
+    setPwMsg('');
+    try {
+      await api.changeOwnPassword(pwForm.current, pwForm.next);
+      setPwMsg('ok');
+    } catch (err) {
+      setPwMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPwBusy(false);
+    }
+  };
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loginBusy, setLoginBusy] = useState(false);
@@ -179,7 +206,9 @@ export function App() {
   const hasJwt = Boolean(getStoredToken());
   const effectiveRole: AccountRole = hasJwt && session?.user && !session.user.isPublicGuest ? session.user.role : role;
   const allowedMenus = ROLE_MENUS[effectiveRole];
-  const canSee = (id: string) => (allowedMenus ? allowedMenus.includes(id) : id !== 'issues' && (id !== 'import' || effectiveRole === 'admin'));
+  const canSee = (id: string) =>
+    allowedMenus ? allowedMenus.includes(id) : id !== 'issues' && ((id !== 'import' && id !== 'people') || effectiveRole === 'admin');
+  const isRealAdmin = hasJwt && !!session?.user && !session.user.isPublicGuest && session.user.role === 'admin';
   const page = canSee(activeTab) ? activeTab : (allowedMenus?.[0] ?? 'dashboard');
   const jwtStaffId = hasJwt && session?.user && !session.user.isPublicGuest ? session.user.staffId : null;
 
@@ -217,6 +246,10 @@ export function App() {
         return <ApprovalsPage key={scopeKey} profile={profile} onDecided={refreshPending} />;
       case 'weekly':
         return <WeeklyPage key={scopeKey} profile={profile} role={effectiveRole} jwtStaffId={jwtStaffId} onRequestsChanged={refreshPending} />;
+      case 'people':
+        return <PeopleAdminPage key={scopeKey} isRealAdmin={isRealAdmin} onLogin={() => setLoginOpen(true)} />;
+      case 'subjects':
+        return <SubjectsPage key={scopeKey} profile={profile} onNavigate={navigate} onAdded={onMutated} />;
       case 'staff':
         return <StaffPage key={scopeKey} profile={profile} role={effectiveRole} />;
       case 'dashboard':
@@ -336,6 +369,20 @@ export function App() {
                 ))}
               </select>
             </label>
+            {hasJwt && session?.user && !session.user.isPublicGuest && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPwForm({ current: '', next: '', again: '' });
+                  setPwMsg('');
+                  setPwOpen(true);
+                }}
+                className="inline-flex items-center gap-1 rounded-md bg-white/10 px-2.5 py-1.5 font-medium hover:bg-white/20"
+              >
+                <KeyRound className="h-3.5 w-3.5" />
+                <span>เปลี่ยนรหัสผ่าน</span>
+              </button>
+            )}
             {hasJwt && session?.user && !session.user.isPublicGuest ? (
               <button
                 type="button"
@@ -414,6 +461,57 @@ export function App() {
           </footer>
         </div>
       </div>
+
+      {pwOpen && (
+        <div className="anim-fade fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true" aria-labelledby="pw-title">
+          <form onSubmit={(e) => void changePassword(e)} className="anim-pop w-full max-w-sm space-y-3 rounded-2xl bg-white p-6 shadow-xl">
+            <div className="flex items-center justify-between">
+              <h2 id="pw-title" className="text-lg font-bold text-slate-900">
+                เปลี่ยนรหัสผ่าน
+              </h2>
+              <button type="button" onClick={() => setPwOpen(false)} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100" aria-label="ปิด">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            {pwMsg === 'ok' ? (
+              <div className="anim-alert rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">✓ เปลี่ยนรหัสผ่านแล้ว ครั้งหน้าใช้รหัสใหม่เข้าสู่ระบบ</div>
+            ) : (
+              <>
+                {(
+                  [
+                    ['current', 'รหัสผ่านปัจจุบัน'],
+                    ['next', 'รหัสผ่านใหม่ (อย่างน้อย 8 ตัว)'],
+                    ['again', 'พิมพ์รหัสผ่านใหม่อีกครั้ง'],
+                  ] as const
+                ).map(([k, label]) => (
+                  <label key={k} className="block text-sm">
+                    <span className="font-medium text-slate-700">{label}</span>
+                    <input
+                      type="password"
+                      required
+                      minLength={k === 'current' ? 1 : 8}
+                      maxLength={100}
+                      autoComplete={k === 'current' ? 'current-password' : 'new-password'}
+                      value={pwForm[k]}
+                      onChange={(e) => setPwForm({ ...pwForm, [k]: e.target.value })}
+                      className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                    />
+                  </label>
+                ))}
+                {pwMsg && <div className="anim-alert rounded-lg bg-rose-50 p-2 text-xs text-rose-700">{pwMsg}</div>}
+                <div className="flex justify-end gap-2 pt-1">
+                  <button type="button" onClick={() => setPwOpen(false)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700">
+                    ยกเลิก
+                  </button>
+                  <button type="submit" disabled={pwBusy} className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">
+                    {pwBusy ? 'กำลังบันทึก…' : 'บันทึกรหัสผ่านใหม่'}
+                  </button>
+                </div>
+              </>
+            )}
+          </form>
+        </div>
+      )}
 
       {loginOpen && (
         <div className="anim-fade fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">

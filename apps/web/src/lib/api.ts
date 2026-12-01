@@ -239,7 +239,55 @@ async function mutateRequest<T>(url: string, init: RequestInit, skipInvalidate =
 
 const PREFETCHED_CHUNKS = new Set<string>();
 
+/** Admin-only views (staff personal data and login accounts). */
+export interface PrivateData {
+  phone: string;
+  address: string;
+  birthDate: string;
+  startDate: string;
+  emergencyName: string;
+  emergencyPhone: string;
+  note: string;
+}
+export interface AdminStaff {
+  code: string;
+  name: string;
+  position: string | null;
+  department: string | null;
+}
+export interface AccountView {
+  id: string;
+  username: string;
+  role: AccountRole;
+  staffCode: string | null;
+  staffName: string | null;
+  lastLoginAt: string | null;
+}
+export interface NewSubject {
+  subjectCode: string;
+  subjectName: string;
+  theoryHours: number;
+  practiceHours: number;
+  credits: number;
+  category: 'general' | 'core' | 'elective' | 'activity';
+  roomTypeId: string | null;
+  groupIds: string[];
+  staffId: string;
+}
+
 export const api = {
+  adminPeople: () => rawRequest<{ staff: AdminStaff[]; private: Record<string, PrivateData & { updatedAt: string | null }> }>('/api/admin/people'),
+  saveAdminPerson: (code: string, body: { fullName: string; position: string | null; private: PrivateData }) =>
+    mutateRequest<{ ok: true }>(`/api/admin/people/${encodeURIComponent(code)}`, { method: 'PUT', body: JSON.stringify(body) }),
+  adminAccounts: () => rawRequest<{ accounts: AccountView[] }>('/api/admin/accounts'),
+  createAccount: (body: { username: string; role: AccountRole; staffCode: string | null; password: string }) =>
+    mutateRequest<{ account: AccountView }>('/api/admin/accounts', { method: 'POST', body: JSON.stringify(body) }, true),
+  resetPassword: (accountId: string, password: string) =>
+    mutateRequest<{ ok: true }>(`/api/admin/accounts/${encodeURIComponent(accountId)}/password`, { method: 'POST', body: JSON.stringify({ password }) }, true),
+  changeOwnPassword: (current: string, next: string) =>
+    mutateRequest<{ ok: true }>('/api/auth/password', { method: 'POST', body: JSON.stringify({ current, next }) }, true),
+  addSubject: (body: NewSubject) =>
+    mutateRequest<{ subjectId: string; offeringId: string; itemId: string | null }>('/api/subjects', { method: 'POST', body: JSON.stringify(body) }),
   getCachedDashboard: (profile = 'competition') =>
     getCachedValue<DashboardData>(`/api/dashboard?profile=${encodeURIComponent(profile)}`),
   getCachedScheduleLatest: (profile = 'competition') =>
