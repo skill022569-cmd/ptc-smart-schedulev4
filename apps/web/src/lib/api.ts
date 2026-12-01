@@ -356,7 +356,11 @@ export const api = {
     mutateRequest<{ count: number }>('/api/admin/directory/import', { method: 'POST', body: JSON.stringify({ kind, csv }) }, true),
   deleteOffering: (offeringId: string) =>
     mutateRequest<{ ok: true; subjectCode: string }>(`/api/schedule/offerings/${encodeURIComponent(offeringId)}/delete`, { method: 'POST', body: '{}' }),
-  adminPeople:() => rawRequest<{ staff: AdminStaff[]; private: Record<string, MaskedPrivate> }>('/api/admin/people'),
+  adminPeople: () =>
+    rawRequest<{ departments: Array<{ code: string | null; name: string }>; staff: AdminStaff[]; private: Record<string, MaskedPrivate> }>('/api/admin/people'),
+  addTeacher: (body: { code: string; fullName: string; departmentCode: string; position: string; maxWeeklyPeriods: number }) =>
+    mutateRequest<{ added: number; updated: number }>('/api/admin/teachers', { method: 'POST', body: JSON.stringify(body) }),
+  importTeachers: (csv: string) => mutateRequest<{ added: number; updated: number }>('/api/admin/teachers/import', { method: 'POST', body: JSON.stringify({ csv }) }),
   personPrivate: (code: string) => rawRequest<{ private: PrivateData | null }>(`/api/admin/people/${encodeURIComponent(code)}/private`),
   adminPdpa: () => rawRequest<PdpaOverview>('/api/admin/pdpa'),
   pdpaConsent: () => rawRequest<{ version: string; consentedAt: string | null }>('/api/pdpa/consent'),

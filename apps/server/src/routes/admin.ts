@@ -7,6 +7,7 @@ import { changeOwnPassword, createAccount, isRealAdmin, listAccounts, setAccount
 import { invalidateWorkspaceCache, loadContextFromDb } from '../services/schedule-loader.service';
 import { listPrivateData, PrivateDataSchema, savePrivateData } from '../services/staff-private.service';
 import { addSubject, NewSubjectSchema } from '../services/subjects.service';
+import { parseTeacherCsv, TeacherInput, upsertTeachers } from '../services/teachers.service';
 import { DirectoryInput, findPerson, importDirectory, linkAccount, listDirectory, listLinks, upsertPerson } from '../services/people.service';
 import { currentConsent, exportMyData, giveConsent, logPdpa, maskPhone, pdpaOverview, POLICY_VERSION, withdrawConsent } from '../services/pdpa.service';
 
@@ -27,6 +28,7 @@ export function registerAdminRoutes(router: Router, strParam: (v: string | strin
       const ws = await loadContextFromDb({});
       const dept = new Map(ws.ctx.departments.map((d) => [d.id, d.name]));
       res.json({
+        departments: ws.ctx.departments.map((d) => ({ code: d.code, name: d.name })),
         staff: ws.ctx.staff
           .map((s) => ({ code: s.employeeCode, name: s.fullName, position: s.position, department: s.departmentId ? (dept.get(s.departmentId) ?? null) : null }))
           .sort((a, b) => a.code.localeCompare(b.code)),
@@ -71,6 +73,28 @@ export function registerAdminRoutes(router: Router, strParam: (v: string | strin
       res.json({ ok: true });
     } catch (e) {
       fail(res, e, 500);
+    }
+  });
+
+  // Add one teacher, or many from a CSV in the 7-file teacher.csv layout (an existing code is updated).
+  router.post('/admin/teachers', async (req: Request, res: Response) => {
+    if (!(await adminOnly(req, res))) return;
+    const parsed = TeacherInput.safeParse(req.body);
+    if (!parsed.success) return void fail(res, new Error(parsed.error.issues[0]?.message ?? 'ข้อมูลครูไม่ถูกต้อง'));
+    try {
+      res.json(await upsertTeachers([parsed.data]));
+    } catch (e) {
+      fail(res, e);
+    }
+  });
+  router.post('/admin/teachers/import', async (req: Request, res: Response) => {
+    if (!(await adminOnly(req, res))) return;
+    const parsed = z.object({ csv: z.string().max(1_000_000) }).safeParse(req.body);
+    if (!parsed.success) return void fail(res, new Error('ข้อมูลไม่ถูกต้อง'));
+    try {
+      res.json(await upsertTeachers(parseTeacherCsv(parsed.data.csv)));
+    } catch (e) {
+      fail(res, e);
     }
   });
 

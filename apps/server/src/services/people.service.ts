@@ -96,23 +96,30 @@ export async function upsertPerson(input: z.infer<typeof DirectoryInput>): Promi
   );
 }
 
+/** A simple CSV (no quoted commas, as the sample files): `col(...names)` finds a header, `rows` are trimmed cells. */
+export function csvTable(csv: string) {
+  const lines = csv.replace(/^\uFEFF/, '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const head = (lines.shift() ?? '').split(',').map((h) => h.trim().toLowerCase());
+  return {
+    col: (...names: string[]) => head.findIndex((h) => names.includes(h)),
+    rows: lines.map((l) => l.split(',').map((x) => x.trim())),
+  };
+}
+
 /**
  * Bulk add/update from a CSV (student_code|code, full_name, group_code | position). Every row is checked first;
  * nothing is written if any row is wrong, so a bad file cannot half-load.
  */
 export async function importDirectory(kind: DirectoryKind, csv: string): Promise<{ count: number }> {
   await ensurePeopleTables();
-  const lines = csv.replace(/^\uFEFF/, '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  const head = (lines.shift() ?? '').split(',').map((h) => h.trim().toLowerCase());
-  const col = (...names: string[]) => head.findIndex((h) => names.includes(h));
+  const { col, rows: lines } = csvTable(csv);
   const iCode = col('student_code', 'code', 'staff_code');
   const iName = col('full_name', 'name');
   const iExtra = kind === 'student' ? col('group_code') : col('position');
   if (iCode < 0 || iName < 0 || iExtra < 0) throw new Error(kind === 'student' ? 'หัวตารางต้องมี student_code,full_name,group_code' : 'หัวตารางต้องมี code,full_name,position');
   if (lines.length > 5000) throw new Error('ไฟล์ใหญ่เกิน 5,000 แถว');
   const groups = new Set((await db.select({ code: studentGroups.groupCode }).from(studentGroups)).map((g) => g.code));
-  const rows = lines.map((line, n) => {
-    const c = line.split(',').map((x) => x.trim());
+  const rows = lines.map((c, n) => {
     const parsed = DirectoryInput.safeParse({
       code: c[iCode],
       kind,

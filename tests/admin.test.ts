@@ -3,6 +3,7 @@ import { openPrivate, PrivateDataSchema, sealPrivate } from '../apps/server/src/
 import { NewSubjectSchema } from '../apps/server/src/services/subjects.service';
 import { maskPhone } from '../apps/server/src/services/pdpa.service';
 import { RegisterInput } from '../apps/server/src/services/people.service';
+import { parseTeacherCsv } from '../apps/server/src/services/teachers.service';
 
 describe('Admin: staff personal data and subjects', () => {
   it('seals personal data so it is unreadable at rest, opens it back, and rejects a tampered record', () => {
@@ -36,5 +37,14 @@ describe('Admin: staff personal data and subjects', () => {
     expect(RegisterInput.safeParse({ ...base, role: 'viewer' }).success).toBe(false);
     expect(RegisterInput.safeParse({ ...base, role: 'student', password: 'short' }).success).toBe(false);
     expect(RegisterInput.safeParse({ ...base, role: 'scheduler', username: 'a b' }).success).toBe(false);
+  });
+
+  it('reads a teacher CSV in the 7-file layout and points at the bad row', () => {
+    const head = 'teacher_code,full_name,department,max_weekly_periods,unavailable_slots';
+    const rows = parseTeacherCsv([head, 'T101,นายก ใจดี,IT,20,1:1;1:2', 'T102,นางข ดีใจ,,,'].join(String.fromCharCode(10)));
+    expect(rows[0]).toMatchObject({ code: 'T101', departmentCode: 'IT', maxWeeklyPeriods: 20, unavailableSlots: '1:1;1:2' });
+    expect(rows[1]).toMatchObject({ code: 'T102', departmentCode: '', maxWeeklyPeriods: 24 });
+    expect(() => parseTeacherCsv([head, 'T1 01,x'].join(String.fromCharCode(10)))).toThrow(/แถว 2/);
+    expect(() => parseTeacherCsv('name_only' + String.fromCharCode(10) + 'x')).toThrow(/teacher_code/);
   });
 });

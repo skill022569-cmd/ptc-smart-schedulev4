@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BookOpenCheck, Check, FileLock2, FileUp, GraduationCap, History, KeyRound, Pencil, Plus, Search, ShieldCheck, UserCheck, UserPlus, Users, X } from 'lucide-react';
+import { BookOpenCheck, Check, Download, FileLock2, FileUp, GraduationCap, History, KeyRound, Pencil, Plus, Search, ShieldCheck, UserCheck, UserPlus, Users, X } from 'lucide-react';
 import type { AccountRole } from '@ptc/shared';
 import { PageSkeleton } from '../components/PageSkeleton';
 import {
@@ -98,12 +98,29 @@ interface Edit {
   fullName: string;
   position: string;
   groupCode: string;
+  /** New teacher only: department code and weekly teaching load. */
+  dept: string;
+  maxWeekly: string;
   p: PrivateData;
 }
-const KIND_TEXT: Record<Kind, { title: string; third: string; start: string; sample: string }> = {
-  teacher: { title: 'ครู', third: 'ตำแหน่ง / แผนก', start: 'เริ่มงาน', sample: '' },
-  academic: { title: 'ฝ่ายวิชาการ', third: 'ตำแหน่ง', start: 'เริ่มงาน', sample: 'code,full_name,position' },
-  student: { title: 'นักเรียน', third: 'กลุ่มเรียน', start: 'วันเข้าเรียน', sample: 'student_code,full_name,group_code' },
+/** `template` = header and one example row of the CSV each tab imports. */
+const KIND_TEXT: Record<Kind, { title: string; third: string; start: string; template: string }> = {
+  teacher: {
+    title: 'ครู',
+    third: 'ตำแหน่ง / แผนก',
+    start: 'เริ่มงาน',
+    template: 'teacher_code,full_name,department,max_weekly_periods,unavailable_slots,position\nT101,นายตัวอย่าง ใจดี,IT,24,1:1;1:2,ครู',
+  },
+  academic: { title: 'ฝ่ายวิชาการ', third: 'ตำแหน่ง', start: 'เริ่มงาน', template: 'code,full_name,position\nAC101,นางสาวตัวอย่าง ใจดี,เจ้าหน้าที่งานทะเบียน' },
+  student: { title: 'นักเรียน', third: 'กลุ่มเรียน', start: 'วันเข้าเรียน', template: 'student_code,full_name,group_code\n692019999,นายตัวอย่าง ใจดี,IT-ปวช.1/1' },
+};
+/** Save a CSV with a BOM so Excel shows Thai correctly. */
+const saveCsv = (name: string, text: string) => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\uFEFF', text], { type: 'text/csv;charset=utf-8' }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
 };
 
 /** One list per kind of person, masked; the full record is fetched (and logged) only when opened. */
@@ -111,6 +128,7 @@ function PeoplePanel({ kind }: { kind: Kind }) {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [priv, setPriv] = useState<Record<string, MaskedPrivate>>({});
   const [groups, setGroups] = useState<string[]>([]);
+  const [depts, setDepts] = useState<Array<{ code: string | null; name: string }>>([]);
   const [q, setQ] = useState('');
   const [edit, setEdit] = useState<Edit | null>(null);
   const [msg, setMsg] = useState('');
@@ -124,6 +142,7 @@ function PeoplePanel({ kind }: { kind: Kind }) {
         const d = await api.adminPeople();
         setRows(d.staff.map((s) => ({ code: s.code, name: s.name, position: s.position, groupCode: null, department: s.department })));
         setPriv(d.private);
+        setDepts(d.departments ?? []);
       } else {
         const d = await api.adminDirectory(kind);
         setRows(d.people.map((p) => ({ code: p.code, name: p.fullName, position: p.position, groupCode: p.groupCode, department: null })));
@@ -164,8 +183,11 @@ function PeoplePanel({ kind }: { kind: Kind }) {
   const save = () =>
     edit &&
     run(async () => {
-      if (kind === 'teacher') await api.saveAdminPerson(edit.code, { fullName: edit.fullName, position: edit.position || null, private: edit.p });
-      else
+      if (kind === 'teacher') {
+        if (edit.isNew)
+          await api.addTeacher({ code: edit.code.trim(), fullName: edit.fullName, departmentCode: edit.dept, position: edit.position, maxWeeklyPeriods: Number(edit.maxWeekly) || 24 });
+        await api.saveAdminPerson(edit.code.trim(), { fullName: edit.fullName, position: edit.position || null, private: edit.p });
+      } else
         await api.saveDirectoryPerson(edit.code.trim(), {
           kind,
           fullName: edit.fullName,
@@ -178,12 +200,17 @@ function PeoplePanel({ kind }: { kind: Kind }) {
   const open = (r: Row) => {
     setErr('');
     api.personPrivate(r.code).then(
-      (res) => setEdit({ isNew: false, code: r.code, fullName: r.name, position: r.position ?? '', groupCode: r.groupCode ?? '', p: { ...EMPTY, ...(res.private ?? {}) } }),
+      (res) =>
+        setEdit({ isNew: false, code: r.code, fullName: r.name, position: r.position ?? '', groupCode: r.groupCode ?? '', dept: '', maxWeekly: '', p: { ...EMPTY, ...(res.private ?? {}) } }),
       (e) => setErr(errText(e)),
     );
   };
   const importCsv = (csv: string, what: string) =>
-    run(async () => `${what}: ${(await api.importDirectory(kind as 'student' | 'academic', csv)).count.toLocaleString('th-TH')} รายการ`);
+    run(async () => {
+      if (kind !== 'teacher') return `${what}: ${(await api.importDirectory(kind, csv)).count.toLocaleString('th-TH')} รายการ`;
+      const r = await api.importTeachers(csv);
+      return `${what}: เพิ่มครูใหม่ ${r.added} คน · ปรับข้อมูลครูเดิม ${r.updated} คน`;
+    });
   const loadSample = async () => {
     const tpl = await api.importTemplates('full');
     let csv = kind === 'student' ? tpl.people.students : tpl.people.academic;
@@ -226,16 +253,27 @@ function PeoplePanel({ kind }: { kind: Kind }) {
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`ค้นหา${t.title} (รหัส ชื่อ ${kind === 'student' ? 'กลุ่มเรียน' : 'ตำแหน่ง'})`} className="w-full rounded-lg border border-slate-300 bg-white py-2 pr-3 pl-8 text-sm" />
         </label>
         <span className="text-sm text-slate-500">{shown.length.toLocaleString('th-TH')} คน</span>
-        {kind !== 'teacher' && (
+        {(
           <>
             <button
               type="button"
-              onClick={() => setEdit({ isNew: true, code: '', fullName: '', position: kind === 'academic' ? 'ฝ่ายวิชาการ' : '', groupCode: groups[0] ?? '', p: { ...EMPTY } })}
+              onClick={() =>
+                setEdit({
+                  isNew: true,
+                  code: '',
+                  fullName: '',
+                  position: kind === 'academic' ? 'ฝ่ายวิชาการ' : kind === 'teacher' ? 'ครู' : '',
+                  groupCode: groups[0] ?? '',
+                  dept: depts[0]?.code ?? '',
+                  maxWeekly: '24',
+                  p: { ...EMPTY },
+                })
+              }
               className="inline-flex items-center gap-1 rounded-lg bg-indigo-700 px-3 py-2 text-sm font-semibold text-white hover:bg-indigo-800"
             >
               <Plus className="h-4 w-4" /> เพิ่ม{t.title}
             </button>
-            <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50" title={`หัวตาราง: ${t.sample}`}>
+            <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50" title={`หัวตาราง: ${t.template.split('\n')[0]}`}>
               <FileUp className="h-4 w-4" /> นำเข้า CSV
               <input
                 type="file"
@@ -248,7 +286,15 @@ function PeoplePanel({ kind }: { kind: Kind }) {
                 }}
               />
             </label>
-            {rows.length === 0 && (
+            <button
+              type="button"
+              onClick={() => saveCsv(`ตัวอย่าง-${t.title}.csv`, t.template)}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50"
+              title="ไฟล์ตัวอย่างสำหรับกรอกแล้วนำเข้า"
+            >
+              <Download className="h-4 w-4" /> ไฟล์ตัวอย่าง
+            </button>
+            {kind !== 'teacher' && rows.length === 0 && (
               <button type="button" disabled={busy} onClick={() => void loadSample()} className="rounded-lg border border-gold-500 bg-gold-100 px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-gold-200 disabled:opacity-50">
                 {busy ? 'กำลังเพิ่ม…' : 'ใช้ข้อมูลตัวอย่าง'}
               </button>
@@ -289,8 +335,7 @@ function PeoplePanel({ kind }: { kind: Kind }) {
             {shown.length === 0 && (
               <tr>
                 <td colSpan={7} className="px-3 py-8 text-center text-slate-500">
-                  ยังไม่มีข้อมูล{t.title}
-                  {kind !== 'teacher' && ' — เพิ่มทีละคน นำเข้า CSV หรือใช้ข้อมูลตัวอย่าง'}
+                  ยังไม่มีข้อมูล{t.title} — เพิ่มทีละคน หรือนำเข้า CSV{kind !== 'teacher' && ' หรือใช้ข้อมูลตัวอย่าง'}
                 </td>
               </tr>
             )}
@@ -319,7 +364,7 @@ function PeoplePanel({ kind }: { kind: Kind }) {
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
               {edit.isNew && (
                 <label className="text-sm">
-                  <span className="font-medium text-slate-700">{kind === 'student' ? 'รหัสนักเรียน' : 'รหัสบุคลากร'}</span>
+                  <span className="font-medium text-slate-700">{kind === 'student' ? 'รหัสนักเรียน' : kind === 'teacher' ? 'รหัสครู' : 'รหัสบุคลากร'}</span>
                   <input required pattern="[A-Za-z0-9._-]{3,20}" value={edit.code} onChange={(e) => setEdit({ ...edit, code: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono" />
                 </label>
               )}
@@ -344,6 +389,25 @@ function PeoplePanel({ kind }: { kind: Kind }) {
                   <span className="font-medium text-slate-700">ตำแหน่ง</span>
                   <input maxLength={100} value={edit.position} onChange={(e) => setEdit({ ...edit, position: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
                 </label>
+              )}
+              {kind === 'teacher' && edit.isNew && (
+                <>
+                  <label className="text-sm">
+                    <span className="font-medium text-slate-700">แผนก</span>
+                    <select value={edit.dept} onChange={(e) => setEdit({ ...edit, dept: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2">
+                      <option value="">— ไม่ระบุ —</option>
+                      {depts.map((d) => (
+                        <option key={d.code ?? d.name} value={d.code ?? d.name}>
+                          {d.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="text-sm">
+                    <span className="font-medium text-slate-700">ภาระสอนสูงสุด (คาบ/สัปดาห์)</span>
+                    <input type="number" min={1} max={60} required value={edit.maxWeekly} onChange={(e) => setEdit({ ...edit, maxWeekly: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+                  </label>
+                </>
               )}
               {field('phone', 'เบอร์โทรศัพท์', 'tel')}
               {field('birthDate', 'วันเกิด', 'date')}
