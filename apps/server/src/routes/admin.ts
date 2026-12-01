@@ -7,6 +7,7 @@ import { changeOwnPassword, createAccount, isRealAdmin, listAccounts, setAccount
 import { invalidateWorkspaceCache, loadContextFromDb } from '../services/schedule-loader.service';
 import { listPrivateData, PrivateDataSchema, savePrivateData } from '../services/staff-private.service';
 import { addSubject, NewSubjectSchema } from '../services/subjects.service';
+import { currentConsent, exportMyData, giveConsent, logPdpa, maskPhone, pdpaOverview, POLICY_VERSION, withdrawConsent } from '../services/pdpa.service';
 
 const ROLES = ['admin', 'scheduler', 'teacher', 'student', 'viewer'] as const;
 const fail = (res: Response, e: unknown, status = 400) => res.status(status).json({ error: e instanceof Error ? e.message : String(e) });
@@ -28,8 +29,25 @@ export function registerAdminRoutes(router: Router, strParam: (v: string | strin
         staff: ws.ctx.staff
           .map((s) => ({ code: s.employeeCode, name: s.fullName, position: s.position, department: s.departmentId ? (dept.get(s.departmentId) ?? null) : null }))
           .sort((a, b) => a.code.localeCompare(b.code)),
-        private: await listPrivateData(),
+        // Masked in the list (PDPA data minimisation); the full record comes from /admin/people/:code/private and is logged.
+        private: Object.fromEntries(
+          Object.entries(await listPrivateData()).map(([code, p]) => [
+            code,
+            { phone: maskPhone(p.phone), startDate: p.startDate, emergencyName: p.emergencyName ? `${p.emergencyName.slice(0, 1)}…` : '', hasData: true, updatedAt: p.updatedAt },
+          ]),
+        ),
       });
+    } catch (e) {
+      fail(res, e, 500);
+    }
+  });
+
+  router.get('/admin/people/:code/private', async (req: Request, res: Response) => {
+    if (!(await adminOnly(req, res))) return;
+    const code = strParam(req.params.code);
+    try {
+      await logPdpa(req.user!.accountId, 'view_private_data', code);
+      res.json({ private: (await listPrivateData())[code] ?? null });
     } catch (e) {
       fail(res, e, 500);
     }
@@ -47,6 +65,7 @@ export function registerAdminRoutes(router: Router, strParam: (v: string | strin
       if (!row) return void fail(res, new Error('ไม่พบบุคลากรรหัสนี้'), 404);
       await db.update(staffTable).set({ fullName: parsed.data.fullName, position: parsed.data.position || null }).where(eq(staffTable.id, row.id));
       await savePrivateData(code, parsed.data.private);
+      await logPdpa(req.user!.accountId, 'update_private_data', code);
       invalidateWorkspaceCache();
       res.json({ ok: true });
     } catch (e) {
@@ -82,6 +101,40 @@ export function registerAdminRoutes(router: Router, strParam: (v: string | strin
     } catch (e) {
       fail(res, e);
     }
+  });
+
+  // ---- PDPA: consent, data-subject export, admin overview ----
+  const signedIn = (req: Request, res: Response) => {
+    if (req.user && !req.user.isPublicGuest) return true;
+    fail(res, new Error('กรุณาเข้าสู่ระบบก่อน'), 401);
+    return false;
+  };
+  router.get('/pdpa/consent', async (req: Request, res: Response) => {
+    if (!signedIn(req, res)) return;
+    const c = await currentConsent(req.user!.accountId);
+    res.json({ version: POLICY_VERSION, consentedAt: c?.consentedAt ?? null });
+  });
+  router.post('/pdpa/consent', async (req: Request, res: Response) => {
+    if (!signedIn(req, res)) return;
+    await giveConsent(req.user!.accountId);
+    res.json({ ok: true, version: POLICY_VERSION });
+  });
+  router.post('/pdpa/withdraw', async (req: Request, res: Response) => {
+    if (!signedIn(req, res)) return;
+    await withdrawConsent(req.user!.accountId);
+    res.json({ ok: true });
+  });
+  router.get('/pdpa/my-data', async (req: Request, res: Response) => {
+    if (!signedIn(req, res)) return;
+    try {
+      res.json(await exportMyData(req.user!.accountId));
+    } catch (e) {
+      fail(res, e);
+    }
+  });
+  router.get('/admin/pdpa', async (req: Request, res: Response) => {
+    if (!(await adminOnly(req, res))) return;
+    res.json(await pdpaOverview());
   });
 
   // Any logged-in account changes its own password (needs the current one).

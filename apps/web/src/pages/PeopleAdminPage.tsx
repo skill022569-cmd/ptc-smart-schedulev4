@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { KeyRound, LogIn, Pencil, ShieldCheck, UserPlus, Users, X } from 'lucide-react';
+import { FileLock2, KeyRound, LogIn, Pencil, ShieldCheck, UserPlus, Users, X } from 'lucide-react';
 import type { AccountRole } from '@ptc/shared';
 import { PageSkeleton } from '../components/PageSkeleton';
-import { api, type AccountView, type AdminStaff, type PrivateData } from '../lib/api';
+import { api, type AccountView, type AdminStaff, type MaskedPrivate, type PdpaOverview, type PrivateData } from '../lib/api';
 
 const ROLE_TH: Record<AccountRole, string> = { admin: 'ผู้ดูแลระบบ', scheduler: 'ฝ่ายวิชาการ', teacher: 'ครูผู้สอน', student: 'นักเรียน', viewer: 'ผู้เยี่ยมชม' };
 const EMPTY: PrivateData = { phone: '', address: '', birthDate: '', startDate: '', emergencyName: '', emergencyPhone: '', note: '' };
@@ -12,7 +12,7 @@ const thDate = (iso: string) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDate
 
 /** Staff personal data and login accounts — only for a logged-in admin account. */
 export function PeopleAdminPage({ isRealAdmin, onLogin }: { isRealAdmin: boolean; onLogin: () => void }) {
-  const [tab, setTab] = useState<'people' | 'accounts'>('people');
+  const [tab, setTab] = useState<'people' | 'accounts' | 'pdpa'>('people');
   if (!isRealAdmin) {
     return (
       <div className="mx-auto max-w-lg rounded-2xl border border-slate-200 bg-white p-8 text-center">
@@ -36,6 +36,7 @@ export function PeopleAdminPage({ isRealAdmin, onLogin }: { isRealAdmin: boolean
           [
             ['people', 'ข้อมูลส่วนตัวบุคลากร', Users],
             ['accounts', 'บัญชีผู้ใช้', KeyRound],
+            ['pdpa', 'PDPA', FileLock2],
           ] as const
         ).map(([id, label, Icon]) => (
           <button
@@ -51,14 +52,14 @@ export function PeopleAdminPage({ isRealAdmin, onLogin }: { isRealAdmin: boolean
         ))}
       </div>
       <div key={tab} className="anim-fade">
-        {tab === 'people' ? <PeoplePanel /> : <AccountsPanel />}
+        {tab === 'people' ? <PeoplePanel /> : tab === 'accounts' ? <AccountsPanel /> : <PdpaPanel />}
       </div>
     </div>
   );
 }
 
 function PeoplePanel() {
-  const [data, setData] = useState<{ staff: AdminStaff[]; private: Record<string, PrivateData & { updatedAt: string | null }> } | null>(null);
+  const [data, setData] = useState<{ staff: AdminStaff[]; private: Record<string, MaskedPrivate> } | null>(null);
   const [edit, setEdit] = useState<{ code: string; fullName: string; position: string; p: PrivateData } | null>(null);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
@@ -133,11 +134,18 @@ function PeoplePanel() {
                   <td className="px-3 py-2 text-slate-600">{s.position ?? '—'}</td>
                   <td className="px-3 py-2 tabular-nums text-slate-700">{p?.phone || '—'}</td>
                   <td className="px-3 py-2 text-slate-600">{thDate(p?.startDate ?? '')}</td>
-                  <td className="px-3 py-2 text-slate-600">{p?.emergencyName ? `${p.emergencyName} ${p.emergencyPhone}` : '—'}</td>
+                  <td className="px-3 py-2 text-slate-600">{p?.emergencyName || '—'}</td>
                   <td className="px-3 py-2 text-right">
                     <button
                       type="button"
-                      onClick={() => setEdit({ code: s.code, fullName: s.name, position: s.position ?? '', p: { ...EMPTY, ...(p ?? {}) } })}
+                      onClick={() => {
+                        setErr('');
+                        // The full record is fetched on purpose (and logged) only when someone opens it.
+                        api.personPrivate(s.code).then(
+                          (r) => setEdit({ code: s.code, fullName: s.name, position: s.position ?? '', p: { ...EMPTY, ...(r.private ?? {}) } }),
+                          (e) => setErr(e instanceof Error ? e.message : String(e)),
+                        );
+                      }}
                       className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium hover:bg-slate-50"
                     >
                       <Pencil className="h-3.5 w-3.5" /> แก้ไข
@@ -185,7 +193,7 @@ function PeoplePanel() {
               {field('address', 'ที่อยู่', 'text', true)}
               {field('note', 'หมายเหตุ', 'text', true)}
             </div>
-            <p className="mt-2 text-[11px] text-slate-500">ข้อมูลส่วนตัวถูกเข้ารหัสก่อนบันทึก และแสดงเฉพาะในหน้านี้</p>
+            <p className="mt-2 text-[11px] text-slate-500">ข้อมูลส่วนตัวถูกเข้ารหัสก่อนบันทึก · การเปิดดูและแก้ไขถูกบันทึกในแท็บ PDPA</p>
             <div className="mt-4 flex justify-end gap-2">
               <button type="button" onClick={() => setEdit(null)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm">
                 ยกเลิก
@@ -366,6 +374,68 @@ function AccountsPanel() {
           {busy ? 'กำลังบันทึก…' : 'เพิ่มบัญชี'}
         </button>
       </form>
+    </div>
+  );
+}
+
+const ACTION_TH: Record<string, string> = {
+  view_private_data: 'เปิดดูข้อมูลส่วนตัว',
+  update_private_data: 'แก้ไขข้อมูลส่วนตัว',
+  export_my_data: 'ดาวน์โหลดข้อมูลของตนเอง',
+  consent_given: 'ให้ความยินยอม',
+  consent_withdrawn: 'ถอนความยินยอม',
+};
+const when = (v: string | null) => (v ? new Date(`${v.replace(' ', 'T')}${v.includes('Z') ? '' : 'Z'}`).toLocaleString('th-TH') : '—');
+
+/** Consent status of every account and the log of who touched personal data. */
+function PdpaPanel() {
+  const [data, setData] = useState<PdpaOverview | null>(null);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    api.adminPdpa().then(setData, (e) => setErr(e instanceof Error ? e.message : String(e)));
+  }, []);
+  if (!data) return err ? <div className="anim-alert rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{err}</div> : <PageSkeleton cards={1} />;
+  const given = data.accounts.filter((a) => a.consentedAt && !a.withdrawnAt).length;
+  return (
+    <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+      <section className="rounded-xl border border-slate-200 bg-white p-4">
+        <h2 className="font-bold text-slate-900">ความยินยอม ({given}/{data.accounts.length} บัญชี)</h2>
+        <p className="mt-0.5 text-xs text-slate-500">นโยบายฉบับ {data.policyVersion} · บัญชีที่ยังไม่ยินยอมจะถูกถามเมื่อเข้าสู่ระบบครั้งถัดไป</p>
+        <table className="mt-3 w-full text-sm">
+          <tbody>
+            {data.accounts.map((a) => (
+              <tr key={a.username} className="border-t border-slate-100">
+                <td className="py-1.5 font-mono text-slate-900">{a.username}</td>
+                <td className="py-1.5 text-right text-xs">
+                  {a.withdrawnAt ? (
+                    <span className="rounded bg-rose-50 px-1.5 py-0.5 font-semibold text-rose-700">ถอนแล้ว {when(a.withdrawnAt)}</span>
+                  ) : a.consentedAt ? (
+                    <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-semibold text-emerald-700">ยินยอม {when(a.consentedAt)}</span>
+                  ) : (
+                    <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-600">ยังไม่ได้ยินยอม</span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+      <section className="rounded-xl border border-slate-200 bg-white p-4">
+        <h2 className="font-bold text-slate-900">บันทึกการเข้าถึงข้อมูลส่วนบุคคล</h2>
+        <p className="mt-0.5 text-xs text-slate-500">ใครเปิดดู แก้ไข ดาวน์โหลด ให้หรือถอนความยินยอม เมื่อไร (60 รายการล่าสุด)</p>
+        {data.log.length === 0 && <p className="mt-3 text-sm text-slate-500">ยังไม่มีรายการ</p>}
+        <ul className="mt-2 max-h-96 space-y-1 overflow-y-auto text-xs">
+          {data.log.map((l, i) => (
+            <li key={i} className="flex flex-wrap justify-between gap-2 rounded bg-slate-50 px-2 py-1.5">
+              <span>
+                <b className="font-mono">{l.by ?? '—'}</b> · {ACTION_TH[l.action] ?? l.action}
+                {l.subject && l.action.includes('private') ? <> · รหัส {l.subject}</> : null}
+              </span>
+              <span className="text-slate-500">{when(l.at)}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
     </div>
   );
 }

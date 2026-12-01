@@ -249,6 +249,19 @@ export interface PrivateData {
   emergencyPhone: string;
   note: string;
 }
+/** What the staff list shows: masked, so a full record is only seen (and logged) on purpose. */
+export interface MaskedPrivate {
+  phone: string;
+  startDate: string;
+  emergencyName: string;
+  hasData: boolean;
+  updatedAt: string | null;
+}
+export interface PdpaOverview {
+  policyVersion: string;
+  accounts: Array<{ username: string; role: AccountRole; consentedAt: string | null; withdrawnAt: string | null }>;
+  log: Array<{ at: string | null; by: string | null; action: string; subject: string | null }>;
+}
 export interface AdminStaff {
   code: string;
   name: string;
@@ -276,7 +289,13 @@ export interface NewSubject {
 }
 
 export const api = {
-  adminPeople: () => rawRequest<{ staff: AdminStaff[]; private: Record<string, PrivateData & { updatedAt: string | null }> }>('/api/admin/people'),
+  adminPeople: () => rawRequest<{ staff: AdminStaff[]; private: Record<string, MaskedPrivate> }>('/api/admin/people'),
+  personPrivate: (code: string) => rawRequest<{ private: PrivateData | null }>(`/api/admin/people/${encodeURIComponent(code)}/private`),
+  adminPdpa: () => rawRequest<PdpaOverview>('/api/admin/pdpa'),
+  pdpaConsent: () => rawRequest<{ version: string; consentedAt: string | null }>('/api/pdpa/consent'),
+  giveConsent: () => mutateRequest<{ ok: true; version: string }>('/api/pdpa/consent', { method: 'POST', body: '{}' }, true),
+  withdrawConsent: () => mutateRequest<{ ok: true }>('/api/pdpa/withdraw', { method: 'POST', body: '{}' }, true),
+  myData: () => rawRequest<Record<string, unknown>>('/api/pdpa/my-data'),
   saveAdminPerson: (code: string, body: { fullName: string; position: string | null; private: PrivateData }) =>
     mutateRequest<{ ok: true }>(`/api/admin/people/${encodeURIComponent(code)}`, { method: 'PUT', body: JSON.stringify(body) }),
   adminAccounts: () => rawRequest<{ accounts: AccountView[] }>('/api/admin/accounts'),

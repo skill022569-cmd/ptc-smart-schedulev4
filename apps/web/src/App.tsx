@@ -1,7 +1,11 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { ReactNode } from 'react';
 import {
   BookOpen,
+  FileLock2,
+  Moon,
+  Sun,
   KeyRound,
   UserCog,
   Activity,
@@ -24,6 +28,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { PageSkeleton } from './components/PageSkeleton';
 import { api, getDemoRole, getDemoStaff, getStoredToken, invalidateApiCache, setDemoRole, setStoredToken } from './lib/api';
 import { DashboardPage } from './pages/DashboardPage';
+import { NoticeSections, PrivacyPage } from './pages/PrivacyPage';
 import type { AuthSession } from './types/ui';
 
 const ImportPage = lazy(() => import('./pages/ImportPage').then((m) => ({ default: m.ImportPage })));
@@ -45,9 +50,9 @@ interface NavItem {
 
 /** Menus each role sees; admin sees everything except the teachers' report/leave form, scheduler also not the data import. */
 const ROLE_MENUS: Partial<Record<AccountRole, string[]>> = {
-  teacher: ['dashboard', 'weekly', 'views', 'staff', 'issues'],
-  student: ['weekly'],
-  viewer: ['dashboard', 'weekly', 'views', 'staff'],
+  teacher: ['dashboard', 'weekly', 'views', 'staff', 'issues', 'privacy'],
+  student: ['weekly', 'privacy'],
+  viewer: ['dashboard', 'weekly', 'views', 'staff', 'privacy'],
 };
 
 const NAV_SECTIONS: Array<{ title: string; items: NavItem[] }> = [
@@ -77,6 +82,7 @@ const NAV_SECTIONS: Array<{ title: string; items: NavItem[] }> = [
       { id: 'staff', label: 'รายชื่อบุคลากร', icon: <Users className="h-4 w-4" /> },
       { id: 'subjects', label: 'รายวิชา', icon: <BookOpen className="h-4 w-4" /> },
       { id: 'people', label: 'บุคลากร & บัญชีผู้ใช้', icon: <UserCog className="h-4 w-4" /> },
+      { id: 'privacy', label: 'นโยบายความเป็นส่วนตัว', icon: <FileLock2 className="h-4 w-4" /> },
     ],
   },
 ];
@@ -231,6 +237,43 @@ export function App() {
   };
   useEffect(refreshPending, [effectiveRole, jwtStaffId, statusVersion]);
 
+  // ---- PDPA: a signed-in account must accept the current notice; visitors see a one-time notice bar ----
+  const signedIn = hasJwt && !!session?.user && !session.user.isPublicGuest;
+  const [consentNeeded, setConsentNeeded] = useState(false);
+  const [consentBusy, setConsentBusy] = useState(false);
+  const [noticeSeen, setNoticeSeen] = useState(() => localStorage.getItem('ptc-pdpa-notice') === '1');
+  useEffect(() => {
+    if (!signedIn) return setConsentNeeded(false);
+    api.pdpaConsent().then((c) => setConsentNeeded(!c.consentedAt), () => setConsentNeeded(false));
+  }, [signedIn, session?.user?.accountId]);
+  const acceptConsent = async () => {
+    setConsentBusy(true);
+    try {
+      await api.giveConsent();
+      setConsentNeeded(false);
+    } finally {
+      setConsentBusy(false);
+    }
+  };
+
+  // ---- light / dark: remembered per browser, follows the OS until chosen; switches with a circular reveal ----
+  const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'));
+  const toggleTheme = (e: React.MouseEvent) => {
+    const next = !dark;
+    const apply = () => {
+      document.documentElement.classList.toggle('dark', next);
+      localStorage.setItem('ptc-theme', next ? 'dark' : 'light');
+      setDark(next);
+    };
+    const d = document as Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } };
+    if (!d.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return apply();
+    const root = document.documentElement;
+    root.style.setProperty('--tx', `${e.clientX}px`);
+    root.style.setProperty('--ty', `${e.clientY}px`);
+    root.classList.add('theme-switch');
+    d.startViewTransition(() => flushSync(apply)).finished.finally(() => root.classList.remove('theme-switch'));
+  };
+
   const renderPage = () => {
     const scopeKey = `${page}-${effectiveRole}`;
     switch (page) {
@@ -246,6 +289,8 @@ export function App() {
         return <ApprovalsPage key={scopeKey} profile={profile} onDecided={refreshPending} />;
       case 'weekly':
         return <WeeklyPage key={scopeKey} profile={profile} role={effectiveRole} jwtStaffId={jwtStaffId} onRequestsChanged={refreshPending} />;
+      case 'privacy':
+        return <PrivacyPage key={scopeKey} signedIn={signedIn} onWithdrawn={() => void handleLogout()} />;
       case 'people':
         return <PeopleAdminPage key={scopeKey} isRealAdmin={isRealAdmin} onLogin={() => setLoginOpen(true)} />;
       case 'subjects':
@@ -301,7 +346,7 @@ export function App() {
       : 'กำลังเชื่อมต่อฐานข้อมูล...';
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
+    <div className="app-root flex min-h-screen flex-col bg-slate-50 text-slate-900">
       <header className="sticky top-0 z-30 bg-linear-to-r from-indigo-900 via-indigo-800 to-indigo-900 text-white shadow-md">
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
@@ -369,6 +414,19 @@ export function App() {
                 ))}
               </select>
             </label>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={dark ? 'เปลี่ยนเป็นโหมดสว่าง' : 'เปลี่ยนเป็นโหมดมืด'}
+              title={dark ? 'โหมดสว่าง' : 'โหมดมืด'}
+              className="group inline-flex h-8 w-8 items-center justify-center rounded-md bg-white/10 hover:bg-white/20"
+            >
+              {dark ? (
+                <Sun className="h-4 w-4 text-gold-300 transition-transform duration-500 group-hover:rotate-90" />
+              ) : (
+                <Moon className="h-4 w-4 transition-transform duration-300 group-hover:-rotate-12" />
+              )}
+            </button>
             {hasJwt && session?.user && !session.user.isPublicGuest && (
               <button
                 type="button"
@@ -410,7 +468,7 @@ export function App() {
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 flex md:hidden">
           <div className="anim-fade fixed inset-0 bg-slate-900/50" onClick={() => setMobileMenuOpen(false)} />
-          <aside className="anim-drawer relative z-10 flex w-72 flex-col bg-white shadow-xl">
+          <aside className="app-surface anim-drawer relative z-10 flex w-72 flex-col bg-white shadow-xl">
             <div className="flex items-center justify-between border-b-4 border-gold-500 bg-indigo-900 px-4 py-3 text-white">
               <span className="flex items-center gap-2 font-bold">
                 <img src="/college-logo.png" alt="" width={28} height={28} className="h-7 w-7 rounded-full bg-white" />
@@ -431,7 +489,7 @@ export function App() {
       )}
 
       <div className="flex flex-1">
-        <aside className="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-white md:flex">
+        <aside className="app-surface hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-white md:flex">
           <nav className="flex-1 overflow-y-auto p-3 pt-5">{navSections}</nav>
           <div className="border-t border-slate-200 p-3 text-xs text-slate-500">
             <div className="flex items-center gap-1.5 font-medium text-slate-700">
@@ -446,7 +504,7 @@ export function App() {
           </div>
         </aside>
 
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="app-surface flex min-w-0 flex-1 flex-col">
           <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6">
             <ErrorBoundary resetKey={`${activeTab}-${profile}-${role}`}>
               <Suspense fallback={<PageSkeleton />}>
@@ -457,13 +515,62 @@ export function App() {
             </ErrorBoundary>
           </main>
           <footer className="border-t border-slate-200 bg-white px-6 py-3 text-center text-xs text-slate-500">
-            วิทยาลัยการอาชีพโพนทอง · ระบบจัดตารางเรียนอัตโนมัติด้วยเทคโนโลยีปัญญาประดิษฐ์ (ฉบับฝึกซ้อมการแข่งขันทักษะวิชาชีพ)
+            วิทยาลัยการอาชีพโพนทอง · ระบบจัดตารางเรียนอัตโนมัติด้วยเทคโนโลยีปัญญาประดิษฐ์ (ฉบับฝึกซ้อมการแข่งขันทักษะวิชาชีพ) ·{' '}
+            <button type="button" onClick={() => navigate('privacy')} className="underline underline-offset-2 hover:text-indigo-700">
+              นโยบายความเป็นส่วนตัว (PDPA)
+            </button>
           </footer>
         </div>
       </div>
 
+      {!signedIn && !noticeSeen && (
+        <div className="app-surface anim-alert fixed inset-x-3 bottom-3 z-40 mx-auto flex max-w-3xl flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700 shadow-lg" role="region" aria-label="ประกาศความเป็นส่วนตัว">
+          <FileLock2 className="h-5 w-5 shrink-0 text-indigo-700" />
+          <span className="min-w-0 flex-1">
+            เว็บนี้เก็บเฉพาะบทบาทที่เลือก ธีม และการเข้าสู่ระบบไว้ในเบราว์เซอร์ของคุณ ไม่มีคุกกี้โฆษณาหรือติดตาม ·{' '}
+            <button type="button" onClick={() => navigate('privacy')} className="font-medium text-indigo-700 underline underline-offset-2">
+              อ่านนโยบาย
+            </button>
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              localStorage.setItem('ptc-pdpa-notice', '1');
+              setNoticeSeen(true);
+            }}
+            className="rounded-lg bg-indigo-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-800"
+          >
+            รับทราบ
+          </button>
+        </div>
+      )}
+
+      {consentNeeded && (
+        <div className="app-surface anim-fade fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 p-4" role="dialog" aria-modal="true" aria-labelledby="consent-title">
+          <div className="anim-pop flex max-h-[90vh] w-full max-w-xl flex-col rounded-2xl bg-white shadow-2xl">
+            <div className="border-b border-slate-200 p-5">
+              <h2 id="consent-title" className="flex items-center gap-2 text-lg font-bold text-slate-900">
+                <FileLock2 className="h-5 w-5 text-indigo-700" /> ความยินยอมด้านข้อมูลส่วนบุคคล
+              </h2>
+              <p className="mt-1 text-sm text-slate-600">ก่อนใช้งานด้วยบัญชี {session?.user?.username} โปรดอ่านว่าระบบเก็บและใช้ข้อมูลของคุณอย่างไร</p>
+            </div>
+            <div className="overflow-y-auto p-5">
+              <NoticeSections compact />
+            </div>
+            <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 p-4">
+              <button type="button" disabled={consentBusy} onClick={() => void handleLogout()} className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50">
+                ไม่ยินยอม (ออกจากระบบ)
+              </button>
+              <button type="button" disabled={consentBusy} onClick={() => void acceptConsent()} className="rounded-lg bg-indigo-700 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-800 disabled:opacity-50">
+                {consentBusy ? 'กำลังบันทึก…' : 'ยินยอมและใช้งานต่อ'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {pwOpen && (
-        <div className="anim-fade fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true" aria-labelledby="pw-title">
+        <div className="app-surface anim-fade fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true" aria-labelledby="pw-title">
           <form onSubmit={(e) => void changePassword(e)} className="anim-pop w-full max-w-sm space-y-3 rounded-2xl bg-white p-6 shadow-xl">
             <div className="flex items-center justify-between">
               <h2 id="pw-title" className="text-lg font-bold text-slate-900">
@@ -514,7 +621,7 @@ export function App() {
       )}
 
       {loginOpen && (
-        <div className="anim-fade fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div className="app-surface anim-fade fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="anim-pop w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-bold text-slate-900">เข้าสู่ระบบ (JWT)</h2>

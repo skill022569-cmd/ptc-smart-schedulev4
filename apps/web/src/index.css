@@ -149,3 +149,113 @@ html {
   scrollbar-color: var(--color-indigo-300) transparent;
   scrollbar-width: thin;
 }
+
+
+/* ---- Dark mode: inside the app surfaces (the maroon header keeps its colours) the neutral and light-tint
+   scales are swapped, so every page follows without per-class dark: variants. ---- */
+html.dark {
+  color-scheme: dark;
+}
+html.dark body {
+  background-color: #0f1218;
+}
+html.dark .app-surface {
+  --app-card: #161a21;
+  --app-field: #11151b;
+  --color-slate-50: #0f1218;
+  --color-slate-100: #171b23;
+  --color-slate-200: #272d38;
+  --color-slate-300: #363d4b;
+  --color-slate-400: #6b7383;
+  --color-slate-500: #8c94a3;
+  --color-slate-600: #a9b0bd;
+  --color-slate-700: #c7ccd5;
+  --color-slate-800: #dde1e7;
+  --color-slate-900: #eef0f3;
+  --color-slate-950: #f8f9fa;
+  --color-indigo-50: #2a1316;
+  --color-indigo-100: #3a181c;
+  --color-indigo-200: #5a2328;
+  --color-indigo-300: #7a2f35;
+  --color-gold-50: #2a2110;
+  --color-gold-100: #3a2c12;
+  --color-gold-200: #5a4519;
+  --color-gold-300: #7a5d21;
+  --color-emerald-50: #0f2a20;
+  --color-emerald-100: #123527;
+  --color-emerald-200: #1f4d3a;
+  --color-emerald-300: #2c6b51;
+  --color-rose-50: #2c1218;
+  --color-rose-100: #3a161e;
+  --color-rose-200: #5c2230;
+  --color-rose-300: #7c2f42;
+  --color-red-50: #2c1212;
+  --color-red-100: #3a1616;
+  --color-red-200: #5c2222;
+  --color-red-300: #7c2f2f;
+  --color-amber-50: #2a1f0c;
+  --color-amber-100: #3a2a0f;
+  --color-amber-200: #5a4115;
+  --color-amber-300: #7a581c;
+  --color-sky-50: #0c2230;
+  --color-sky-100: #0f2c3e;
+  --color-sky-200: #173f57;
+  --color-sky-300: #205670;
+  --color-blue-50: #0f1d33;
+  --color-blue-100: #132542;
+  --color-blue-200: #1e3a63;
+  --color-blue-300: #2a4f85;
+  --color-orange-50: #2c180c;
+  --color-orange-100: #3a200f;
+  --color-orange-200: #5c3417;
+  --color-orange-300: #7c461f;
+  --color-violet-50: #1e1533;
+  --color-violet-100: #271c42;
+  --color-violet-200: #3b2b63;
+  --color-violet-300: #503b85;
+  color: var(--color-slate-900);
+}
+html.dark :is(.app-surface .bg-white, .app-surface.bg-white) {
+  background-color: var(--app-card);
+}
+html.dark .app-root {
+  background-color: #0f1218;
+}
+html.dark .app-surface :is(input, select, textarea) {
+  background-color: var(--app-field);
+  color: var(--color-slate-900);
+}
+html.dark .app-surface .shadow-xs,
+html.dark .app-surface .shadow-sm {
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.5);
+}
+html.dark .app-surface :is(.text-indigo-600, .text-indigo-700, .text-indigo-800, .text-indigo-900) { color: #f2a9ad; }
+html.dark .app-surface :is(.text-gold-600, .text-gold-700, .text-gold-800, .text-gold-900) { color: #f3d38f; }
+html.dark .app-surface :is(.text-emerald-600, .text-emerald-700, .text-emerald-800, .text-emerald-900) { color: #6ee7b7; }
+html.dark .app-surface :is(.text-rose-600, .text-rose-700, .text-rose-800, .text-rose-900) { color: #fda4af; }
+html.dark .app-surface :is(.text-red-600, .text-red-700, .text-red-800, .text-red-900) { color: #fca5a5; }
+html.dark .app-surface :is(.text-amber-600, .text-amber-700, .text-amber-800, .text-amber-900) { color: #fcd34d; }
+html.dark .app-surface :is(.text-sky-600, .text-sky-700, .text-sky-800, .text-sky-900) { color: #7dd3fc; }
+html.dark .app-surface :is(.text-blue-600, .text-blue-700, .text-blue-800, .text-blue-900) { color: #93c5fd; }
+html.dark .app-surface :is(.text-orange-600, .text-orange-700, .text-orange-800, .text-orange-900) { color: #fdba74; }
+html.dark .app-surface :is(.text-violet-600, .text-violet-700, .text-violet-800, .text-violet-900) { color: #c4b5fd; }
+html.dark ::selection {
+  background: #7a5d21;
+  color: #fff;
+}
+
+/* Theme switch: the new theme spreads from the toggle as a circle. */
+html.theme-switch::view-transition-old(root) {
+  animation: none;
+}
+html.theme-switch::view-transition-new(root) {
+  animation: theme-reveal 520ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes theme-reveal {
+  from { clip-path: circle(0 at var(--tx, 50%) var(--ty, 0)); }
+  to { clip-path: circle(150vmax at var(--tx, 50%) var(--ty, 0)); }
+}
+/* Dialog backdrops stay dark (the swapped slate scale would make them light). */
+html.dark :is(.bg-slate-900\/40, .bg-slate-900\/50, .bg-slate-900\/60) {
+  background-color: rgb(0 0 0 / 0.6);
+}
