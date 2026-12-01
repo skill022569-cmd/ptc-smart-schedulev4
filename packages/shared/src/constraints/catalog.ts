@@ -50,7 +50,7 @@ const HARD_SPECS: Record<HardConstraintCode, EntrySpec> = {
   H03: { nameTh: 'กลุ่มเรียนซ้อน', descriptionTh: 'กลุ่มเรียน/กลุ่มย่อยเรียนได้ไม่เกิน 1 รายการในคาบเดียวกัน', category: 'clash', defaultWeight: 100, supportsSoftMode: false },
   H04: { nameTh: 'ความจุห้องเรียน', descriptionTh: 'จำนวนผู้เรียนต้องไม่เกินความจุของห้อง', category: 'room', defaultWeight: 10 },
   H05: { nameTh: 'ประเภทห้องตรงกับรายวิชา', descriptionTh: 'รายวิชาที่กำหนดประเภทห้องต้องจัดในห้องประเภทนั้น', category: 'room', defaultWeight: 6, defaultParams: { compatibleTypes: {} } },
-  H06: { nameTh: 'คาบพักกลางวัน', descriptionTh: 'คาบพักกลางวันของกลุ่มเรียนต้องว่าง (ปวช. คาบ 4, ปวส. คาบ 5)', category: 'time', defaultWeight: 10, defaultParams: { lunchPeriodByLevel: { 'ปวช.': 4, 'ปวส.': 5 } } },
+  H06: { nameTh: 'คาบพักกลางวัน', descriptionTh: 'คาบ 5 (12:00–13:00) เป็นคาบพักกลางวันของนักเรียน ครู และห้องเรียน ห้ามจัดการสอน', category: 'time', defaultWeight: 10, defaultParams: { lunchPeriodByLevel: { 'ปวช.': 5, 'ปวส.': 5 } } },
   H07: { nameTh: 'ช่วงเวลาที่ครูและห้องว่าง', descriptionTh: 'จัดเฉพาะคาบที่เปิดสอนและครู/ห้องว่าง', category: 'time', defaultWeight: 10 },
   H08: { nameTh: 'คาบกิจกรรม/คาบล็อก', descriptionTh: 'ห้ามจัดทับคาบกิจกรรมหรือคาบที่ล็อกไว้', category: 'time', defaultWeight: 10 },
   H09: { nameTh: 'เรียนต่อเนื่อง', descriptionTh: 'คาบที่ต้องเรียนต่อเนื่องต้องอยู่วันเดียวกัน ติดกัน และไม่คร่อมพักกลางวัน', category: 'curriculum', defaultWeight: 8 },
@@ -66,6 +66,8 @@ const HARD_SPECS: Record<HardConstraintCode, EntrySpec> = {
   H19: { nameTh: 'ครูมีสิทธิ์สอนรายวิชา', descriptionTh: 'ครูผู้สอนต้องมีสิทธิ์สอนรายวิชานั้น (teach.csv)', category: 'teacher', defaultWeight: 10 },
   H20: { nameTh: 'จัดชั่วโมงครบตามหลักสูตร', descriptionTh: 'ทุกรายวิชาต้องจัดครบจำนวนคาบต่อสัปดาห์และไม่มีรายการค้างในถาด', category: 'curriculum', defaultWeight: 20 },
   H21: { nameTh: 'ช่วงเวลาที่กลุ่มเรียนว่าง', descriptionTh: 'ห้ามจัดในคาบที่กลุ่มเรียนไม่ว่างหรือคาบที่ไม่เปิดสอน', category: 'student', defaultWeight: 10 },
+  H22: { nameTh: 'ทุกกลุ่มเรียนต้องมีคาบโฮมรูม', descriptionTh: 'ทุกกลุ่มเรียนต้องมีคาบกิจกรรมโฮมรูมในตารางอย่างน้อย 1 คาบต่อสัปดาห์', category: 'student', defaultWeight: 20 },
+  H23: { nameTh: 'ครูโฮมรูมคือครูที่ปรึกษา', descriptionTh: 'ผู้สอนคาบโฮมรูมต้องเป็นครูที่ปรึกษาของกลุ่มเรียนนั้นเท่านั้น', category: 'teacher', defaultWeight: 20 },
 };
 
 const SOFT_SPECS: Record<SoftConstraintCode, EntrySpec> = {
@@ -161,6 +163,9 @@ const PROFILE_PRESETS: Record<BuiltInProfileName, ProfilePreset> = {
     H07: hard(),
     H21: hard(),
     H04: hard(),
+    // School rules: homeroom for every group, taught by its advisor (lunch = H06 above, period 5).
+    H22: hard(),
+    H23: hard(),
     S13: soft(8),
     S01: soft(10),
     S08: soft(6),

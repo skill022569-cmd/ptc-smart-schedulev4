@@ -1,3 +1,4 @@
+import { isHomeroomSubject } from '@ptc/shared';
 import type {
   CourseOffering,
   OfferingType,
@@ -147,9 +148,13 @@ export function buildScheduleTasks(
         ? enrollCount.get(o.id) ?? o.maxStudents ?? groupIds.reduce((s, g) => s + (groupById.get(g)?.studentCount ?? 0), 0)
         : groupIds.reduce((s, g) => s + (groupById.get(g)?.studentCount ?? 0), 0);
 
-    const isTeam = offeringType === 'team' || otRows.filter((r) => r.subgroupCode === null).length > 1;
-    const preferred = otRows.filter((r) => r.subgroupCode === null).map((r) => r.staffId);
-    const eligible = resolveEligible(groupIds);
+    // H23: homeroom is taught by the advisor(s) of its groups and nobody else.
+    const advisors = isHomeroomSubject(subject)
+      ? [...new Set(groupIds.map((g) => groupById.get(g)?.advisorStaffId).filter((s): s is string => Boolean(s)))]
+      : [];
+    const isTeam = advisors.length > 1 || (advisors.length === 0 && (offeringType === 'team' || otRows.filter((r) => r.subgroupCode === null).length > 1));
+    const preferred = advisors.length > 0 ? advisors : otRows.filter((r) => r.subgroupCode === null).map((r) => r.staffId);
+    const eligible = advisors.length > 0 ? advisors : resolveEligible(groupIds);
 
     splitPattern.forEach((duration, segmentIndex) => {
       if (lockedKeys.has(taskNaturalKey(o.id, segmentIndex, null))) return;

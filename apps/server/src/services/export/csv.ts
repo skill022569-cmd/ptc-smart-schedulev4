@@ -1,4 +1,4 @@
-import type { ScheduleEvaluationContext } from '@ptc/shared';
+import { HOMEROOM_SUBJECT_CODE, type ScheduleEvaluationContext } from '@ptc/shared';
 import { extractExportRows, type ExportViewMode } from './shared';
 
 function csvCell(v: string | number): string {
@@ -29,6 +29,8 @@ export function exportCompetitionOutputCsv(ctx: ScheduleEvaluationContext, times
   const rows: (string | number)[][] = [];
   for (const item of ctx.items) {
     if (item.status === 'unplaced_tray' || !item.dayOfWeek || !item.startPeriod) continue;
+    // The auto-created homeroom is a school activity, not a registered subject of the competition file.
+    if (subjectOf.get(item.offeringId) === HOMEROOM_SUBJECT_CODE) continue;
     const teacherId = teacherOf.get(item.id);
     for (const gid of groupsOf.get(item.offeringId) ?? []) {
       for (let p = item.startPeriod; p < item.startPeriod + item.duration; p++) {

@@ -101,6 +101,7 @@ const VIEW_AS: AccountRole[] = ['admin', 'scheduler', 'teacher', 'student'];
 
 export function App() {
   const [activeTab, setActiveTab] = useState<string>('dashboard');
+  const [viewTarget, setViewTarget] = useState<{ kind: 'group' | 'teacher' | 'room'; id: string } | null>(null);
   const profile = 'competition';
   const [role, setRole] = useState<AccountRole>(() => getDemoRole());
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -188,7 +189,15 @@ export function App() {
     setStatusVersion((v) => v + 1);
   };
 
+  /** Open the timetable page on one teacher / group / room (from the staff cards). */
+  const openTimetable = (kind: 'group' | 'teacher' | 'room', id: string) => {
+    setViewTarget({ kind, id });
+    setActiveTab('views');
+    window.scrollTo({ top: 0 });
+  };
+
   const navigate = (tab: string) => {
+    if (tab === 'views') setViewTarget(null);
     setActiveTab(tab);
     setMobileMenuOpen(false);
   };
@@ -268,7 +277,7 @@ export function App() {
       case 'runs':
         return <RunCenterPage key={scopeKey} profile={profile} onCompleted={onMutated} />;
       case 'views':
-        return <TimetableViewsPage key={scopeKey} profile={profile} />;
+        return <TimetableViewsPage key={`${scopeKey}-${viewTarget?.id ?? ''}`} profile={profile} initial={viewTarget} />;
       case 'issues':
         return <IssueReportPage key={scopeKey} profile={profile} role={effectiveRole} jwtStaffId={jwtStaffId} />;
       case 'approvals':
@@ -284,7 +293,7 @@ export function App() {
       case 'subjects':
         return <SubjectsPage key={scopeKey} profile={profile} onNavigate={navigate} onAdded={onMutated} />;
       case 'staff':
-        return <StaffPage key={scopeKey} profile={profile} role={effectiveRole} />;
+        return <StaffPage key={scopeKey} profile={profile} role={effectiveRole} onOpenTimetable={openTimetable} />;
       case 'dashboard':
       default:
         return <DashboardPage key={scopeKey} profile={profile} canSolve={effectiveRole === 'admin'} />;

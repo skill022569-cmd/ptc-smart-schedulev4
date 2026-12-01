@@ -13,6 +13,7 @@
     "db:push": "drizzle-kit push",
     "db:migrate": "drizzle-kit migrate",
     "seed": "tsx src/db/seed.ts",
+    "db:school-rules": "tsx src/db/migrate-school-rules.ts",
     "gen:scenarios": "tsx src/db/generate-scenarios.ts"
   },
   "dependencies": {

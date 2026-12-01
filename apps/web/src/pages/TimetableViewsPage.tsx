@@ -1,20 +1,24 @@
-import { useEffect, useState } from 'react';
-import { Download, RefreshCw, Search } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Download, Printer, RefreshCw, Search } from 'lucide-react';
 import { DAY_NAMES_TH, formatSlotTimeTh } from '@ptc/shared';
 import { PageSkeleton } from '../components/PageSkeleton';
+import { PrintPortal } from '../components/PrintPortal';
+import { TimetableSheet } from '../components/TimetableSheet';
 import { api } from '../lib/api';
+import { indexSchedule } from '../lib/timetable';
 import type { ScheduleWorkspacePayload } from '../types/ui';
 
 type ViewKind = 'group' | 'teacher' | 'room' | 'master';
 
-export function TimetableViewsPage({ profile }: { profile: string }) {
+export function TimetableViewsPage({ profile, initial = null }: { profile: string; initial?: { kind: 'group' | 'teacher' | 'room'; id: string } | null }) {
   const cachedInit = api.getCachedScheduleLatest(profile);
   const [data, setData] = useState<ScheduleWorkspacePayload | null>(() => cachedInit);
   const [loading, setLoading] = useState(() => !cachedInit);
   const [error, setError] = useState('');
-  const [view, setView] = useState<ViewKind>('group');
-  const [targetId, setTargetId] = useState(() => cachedInit?.context.studentGroups[0]?.id ?? '');
+  const [view, setView] = useState<ViewKind>(initial?.kind ?? 'group');
+  const [targetId, setTargetId] = useState(() => initial?.id ?? cachedInit?.context.studentGroups[0]?.id ?? '');
   const [query, setQuery] = useState('');
+  const [printing, setPrinting] = useState<string[] | null>(null);
 
   const load = async (force = false) => {
     const cached = !force ? api.getCachedScheduleLatest(profile) : null;
@@ -36,6 +40,9 @@ export function TimetableViewsPage({ profile }: { profile: string }) {
     void load();
   }, [profile]);
 
+  const ix = useMemo(() => (data ? indexSchedule(data) : null), [data]);
+  const donePrinting = useCallback(() => setPrinting(null), []);
+
   if (loading && !data) return <PageSkeleton cards={2} />;
   if (error && !data) {
     return (
@@ -51,7 +58,7 @@ export function TimetableViewsPage({ profile }: { profile: string }) {
       </div>
     );
   }
-  if (!data) return <PageSkeleton cards={2} />;
+  if (!data || !ix) return <PageSkeleton cards={2} />;
 
   const offById = new Map(data.context.offerings.map((o) => [o.id, o]));
   const subjById = new Map(data.context.subjects.map((s) => [s.id, s]));
@@ -111,8 +118,24 @@ export function TimetableViewsPage({ profile }: { profile: string }) {
             คาบว่างรวม: กลุ่มเรียน {studentGapTotal} คาบ · ครู {teacherGapTotal} คาบ (หัวข้อ 1.3)
           </p>
         </div>
+        <div className="flex flex-wrap gap-2">
+          {view !== 'master' && targetId && (
+            <button type="button" onClick={() => setPrinting([targetId])} title="พิมพ์ตามแบบฟอร์มของวิทยาลัย (A4 แนวนอน)" className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700">
+              <Printer className="h-3.5 w-3.5" /> พิมพ์ตาราง
+            </button>
+          )}
+          {view !== 'master' && (
+            <button
+              type="button"
+              onClick={() => setPrinting((view === 'group' ? data.context.studentGroups : view === 'teacher' ? data.context.staff : data.context.rooms).map((x) => x.id))}
+              title="พิมพ์ทุกฉบับ หน้าละ 1 ตาราง"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <Printer className="h-3.5 w-3.5" /> พิมพ์ทั้งหมด
+            </button>
+          )}
         {vId && (
-          <div className="flex flex-wrap gap-2">
+          <>
             <button
               type="button"
               onClick={() => save(api.exportUrl(vId, 'output'), 'output.csv')}
@@ -130,8 +153,9 @@ export function TimetableViewsPage({ profile }: { profile: string }) {
             <button type="button" onClick={() => save(api.exportUrl(vId, 'pdf', view, targetId), 'ptc-timetable.pdf')} className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white hover:bg-rose-700">
               <Download className="h-3.5 w-3.5" /> PDF (Sarabun)
             </button>
-          </div>
+          </>
         )}
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-4">
@@ -219,6 +243,13 @@ export function TimetableViewsPage({ profile }: { profile: string }) {
           </tbody>
         </table>
       </div>
+      {printing && view !== 'master' && (
+        <PrintPortal onDone={donePrinting}>
+          {printing.map((id) => (
+            <TimetableSheet key={id} ix={ix} kind={view} targetId={id} />
+          ))}
+        </PrintPortal>
+      )}
     </div>
   );
 }

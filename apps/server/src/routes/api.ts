@@ -1,12 +1,16 @@
 import { readFile } from 'node:fs/promises';
 import { Router, type Request, type Response } from 'express';
-import { desc, eq } from 'drizzle-orm';
+import { desc, eq, inArray } from 'drizzle-orm';
 import type { RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import {
   BUILT_IN_PROFILES,
   CONSTRAINT_CATALOG,
+  HOMEROOM_SUBJECT_CODE,
+  HOMEROOM_SUBJECT_NAME,
   buildQualitySummary4D,
+  isHomeroomSubject,
+  roomTypeLabelTh,
   evaluateSchedule,
   getProfileConfigs,
   type ChallengeRule,
@@ -22,15 +26,24 @@ import {
 } from '@ptc/shared';
 import { db, pool, testConnection } from '../db/client';
 import { resolveProjectFile } from '../db/env';
-import { scenarioToDataset7Files } from '../db/scenario-builder';
+import { scenarioToDataset7Files, stableId } from '../db/scenario-builder';
 import {
   accounts,
   challengeRules,
   importJobs,
+  courseOfferings,
   issueReports,
+  offeringGroups,
+  offeringTeachers,
+  roomTypes,
   scheduleExceptions,
   scheduleVersions,
   schedulingRuns,
+  studentGroups,
+  students,
+  subgroups,
+  subjects,
+  teacherSubjectEligibility,
 } from '../db/schema';
 import { seedScenarioIntoDb, type SeedScenarioCode } from '../db/seed';
 import {
@@ -53,7 +66,7 @@ import type { ExportViewMode } from '../services/export/shared';
 import { DEFAULT_COLUMN_MAPPING, parseDataset7, validateDataset7 } from '../services/import';
 import { dataset7ToXlsx, xlsxToDataset7 } from '../services/import/excel';
 import { saveScheduleVersionAtomic, updateScheduleItemsAtomic } from '../services/occupancy.service';
-import { getItemHistory, getStaffProfile, saveStaffProfile } from '../services/staff-profile.service';
+import { getItemHistory, getStaffProfile, listStaffCardProfiles, saveStaffProfile } from '../services/staff-profile.service';
 import { registerWeeklyRoutes } from './weekly';
 import { registerAdminRoutes } from './admin';
 import {
@@ -169,6 +182,8 @@ const MoveItemSchema = z.object({
   status: z.enum(['scheduled', 'unplaced_tray']).optional(),
   teacherIds: z.array(z.string()).optional(),
 });
+
+const AdvisorSchema = z.object({ staffId: z.string().min(1).nullable() });
 
 const ChallengeRuleSchema = z.object({
   category: z.enum(['time', 'room', 'subject', 'teacher']),
@@ -735,6 +750,98 @@ export function createApiRouter(): Router {
     res.json({ options });
   });
 
+  // ---- Master data: advisors & subjects ------------------------------------
+  router.put('/groups/:id/advisor', managers, async (req: Request, res: Response) => {
+    const parsed = AdvisorSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'ข้อมูลครูที่ปรึกษาไม่ถูกต้อง', issues: parsed.error.issues });
+      return;
+    }
+    const groupId = strParam(req.params.id);
+    const advisorId = parsed.data.staffId;
+    const ws = await loadContextFromDb();
+    const group = ws.ctx.studentGroups.find((g) => g.id === groupId);
+    if (!group) {
+      res.status(404).json({ error: 'ไม่พบกลุ่มเรียน' });
+      return;
+    }
+    if (advisorId && !ws.ctx.staff.some((s) => s.id === advisorId)) {
+      res.status(400).json({ error: 'ไม่พบครูที่เลือกในระบบ' });
+      return;
+    }
+
+    // Homeroom offering(s) of this group in the current term: retarget them to the new advisor,
+    // or open one when the group has none yet (H22).
+    const homeroomSubjectIds = new Set(ws.ctx.subjects.filter((s) => isHomeroomSubject(s)).map((s) => s.id));
+    const groupOfferingIds = new Set(ws.ctx.offeringGroups.filter((og) => og.groupId === groupId).map((og) => og.offeringId));
+    const homeroomOfferings = ws.ctx.offerings.filter(
+      (o) => o.termId === ws.ctx.term.id && homeroomSubjectIds.has(o.subjectId) && groupOfferingIds.has(o.id),
+    );
+    let createdOffering = false;
+    await db.transaction(async (tx) => {
+      await tx.update(studentGroups).set({ advisorStaffId: advisorId }).where(eq(studentGroups.id, groupId));
+      if (!advisorId) return;
+      let subjectId = [...homeroomSubjectIds][0];
+      if (!subjectId) {
+        subjectId = stableId('master', 'subject', HOMEROOM_SUBJECT_CODE);
+        await tx.insert(subjects).values({
+          id: subjectId,
+          subjectCode: HOMEROOM_SUBJECT_CODE,
+          curriculumYear: ws.ctx.term.academicYear,
+          subjectName: HOMEROOM_SUBJECT_NAME,
+          theoryHours: 0,
+          practiceHours: 1,
+          credits: 0,
+          category: 'activity',
+          defaultSplit: [1],
+        } as never);
+      }
+      const offeringIds = homeroomOfferings.map((o) => o.id);
+      if (offeringIds.length === 0) {
+        const offeringId = stableId('master', 'offering', HOMEROOM_SUBJECT_CODE, group.groupCode, ws.ctx.term.id);
+        await tx.insert(courseOfferings).values({
+          id: offeringId,
+          termId: ws.ctx.term.id,
+          subjectId,
+          offeringType: 'activity',
+          periodsPerWeek: 1,
+          splitPattern: [1],
+          maxStudents: group.studentCount,
+        } as never);
+        await tx.insert(offeringGroups).values({ offeringId, groupId } as never);
+        offeringIds.push(offeringId);
+        createdOffering = true;
+      }
+      await tx.delete(offeringTeachers).where(inArray(offeringTeachers.offeringId, offeringIds));
+      await tx.insert(offeringTeachers).values(
+        offeringIds.map((offeringId) => ({ offeringId, staffId: advisorId, subgroupCode: null, role: 'main' })) as never,
+      );
+      const hasEligibility = ws.ctx.eligibilities.some((e) => e.staffId === advisorId && e.subjectId === subjectId);
+      if (!hasEligibility) {
+        await tx.insert(teacherSubjectEligibility).values({ staffId: advisorId, subjectId, groupId: null } as never);
+      }
+    });
+    invalidateWorkspaceCache();
+    res.json({
+      ok: true,
+      createdOffering,
+      messageTh: createdOffering
+        ? 'บันทึกครูที่ปรึกษาและเปิดคาบโฮมรูมให้แล้ว กรุณารันจัดตารางใหม่เพื่อวางคาบโฮมรูม'
+        : 'บันทึกครูที่ปรึกษาแล้ว คาบโฮมรูมจะใช้ครูท่านนี้เมื่อรันจัดตารางครั้งถัดไป',
+    });
+  });
+
+  router.get('/groups/:id/students', async (req: Request, res: Response) => {
+    const groupId = strParam(req.params.id);
+    const rows = await db
+      .select({ id: students.id, studentCode: students.studentCode, fullName: students.fullName, subgroup: subgroups.code })
+      .from(students)
+      .leftJoin(subgroups, eq(students.subgroupId, subgroups.id))
+      .where(eq(students.groupId, groupId))
+      .orderBy(students.studentCode);
+    res.json({ students: rows });
+  });
+
   // ---- Lucky Challenge Lab -------------------------------------------------
   router.get('/challenge/rules', async (_req: Request, res: Response) => {
     const rows = await db.select().from(challengeRules).orderBy(desc(challengeRules.createdAt));
@@ -1094,6 +1201,10 @@ export function createApiRouter(): Router {
   });
 
   // ---- Staff profiles (personal background) + timetable change history ------
+  router.get('/staff/cards', async (_req: Request, res: Response) => {
+    res.json({ profiles: await listStaffCardProfiles() });
+  });
+
   router.get('/staff/:code/profile', async (req: Request, res: Response) => {
     const code = strParam(req.params.code);
     const ws = await loadContextFromDb({});

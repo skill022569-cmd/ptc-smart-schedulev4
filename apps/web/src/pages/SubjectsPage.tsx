@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { BookPlus, Search } from 'lucide-react';
+import { ROOM_TYPE_LABELS_TH, roomTypeLabelTh } from '@ptc/shared';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { api, type NewSubject } from '../lib/api';
 import type { ScheduleWorkspacePayload } from '../types/ui';
@@ -13,6 +14,7 @@ const blank = (): Omit<NewSubject, 'staffId'> & { staffId: string } => ({
   credits: 2,
   category: 'core',
   roomTypeId: null,
+  roomTypeCode: null,
   groupIds: [],
   staffId: '',
 });
@@ -175,13 +177,27 @@ export function SubjectsPage({ profile, onNavigate, onAdded }: { profile: string
           </div>
           <label className="block text-sm">
             <span className="font-medium text-slate-700">ห้องที่ต้องใช้</span>
-            <select value={form.roomTypeId ?? ''} onChange={(e) => setForm({ ...form, roomTypeId: e.target.value || null })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2">
+            <select
+              value={form.roomTypeCode ? `code:${form.roomTypeCode}` : (form.roomTypeId ?? '')}
+              onChange={(e) => {
+                const v = e.target.value;
+                setForm(v.startsWith('code:') ? { ...form, roomTypeId: null, roomTypeCode: v.slice(5) } : { ...form, roomTypeId: v || null, roomTypeCode: null });
+              }}
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
+            >
               <option value="">ห้องใดก็ได้</option>
               {c.roomTypes.map((r) => (
                 <option key={r.id} value={r.id}>
-                  {r.name}
+                  {r.name === r.code ? roomTypeLabelTh(r.code) : r.name}
                 </option>
               ))}
+              {Object.entries(ROOM_TYPE_LABELS_TH)
+                .filter(([code]) => !c.roomTypes.some((r) => r.code === code))
+                .map(([code, label]) => (
+                  <option key={code} value={`code:${code}`}>
+                    {label}
+                  </option>
+                ))}
             </select>
           </label>
           <fieldset className="text-sm">

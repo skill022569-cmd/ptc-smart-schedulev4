@@ -57,6 +57,7 @@ export const DEFAULT_COLUMN_MAPPING: Dataset7ColumnMapping = {
     lunchPeriod: ['lunch_period', 'lunch', 'คาบพักกลางวัน', 'คาบพัก', 'พักกลางวัน'],
     allowedDays: ['allowed_days', 'days', 'study_days', 'วันเรียน', 'วันที่เรียน'],
     unavailableSlots: SLOT_ALIASES,
+    advisorCode: ['advisor', 'advisor_code', 'advisor_teacher', 'homeroom_teacher', 'ครูที่ปรึกษา', 'รหัสครูที่ปรึกษา', 'อาจารย์ที่ปรึกษา'],
   },
   register: {
     offeringCode: ['offering_code', 'offering_id', 'register_id', 'register_code', 'id', 'รหัสการลงทะเบียน', 'รหัสลงทะเบียน'],
@@ -143,6 +144,7 @@ export const FIELD_LABELS_TH: Record<string, string> = {
   lunchPeriod: 'คาบพักกลางวัน',
   allowedDays: 'วันเรียน',
   unavailableSlots: 'คาบไม่ว่าง',
+  advisorCode: 'ครูที่ปรึกษา',
   offeringCode: 'รหัสการลงทะเบียน',
   subjectCode: 'รหัสวิชา',
   subjectName: 'ชื่อวิชา',

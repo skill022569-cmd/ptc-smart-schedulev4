@@ -34,7 +34,7 @@ Monorepo using `pnpm` workspaces:
 ### 2. Places
 3. `departments`: `id` PK, `code` VARCHAR(20) UNIQUE, `name` VARCHAR(100) NOT NULL
 4. `buildings`: `id` PK, `code` VARCHAR(10) UNIQUE, `name` VARCHAR(100) NOT NULL
-5. `room_types`: `id` PK, `code` VARCHAR(30) UNIQUE NOT NULL (`theory`, `lecture_hall`, `lab_com`, `lab_network`, `lab_ai`, `lab_graphic`, `activity_yard`), `name` VARCHAR(100) NOT NULL, `is_lab` BOOLEAN DEFAULT FALSE
+5. `room_types`: `id` PK, `code` VARCHAR(30) UNIQUE NOT NULL (`theory`, `lecture_hall`, `lab_com`, `lab_network`, `lab_ai`, `lab_graphic`, `activity_yard`, `dome`; Thai names from `ROOM_TYPE_LABELS_TH`), `name` VARCHAR(100) NOT NULL, `is_lab` BOOLEAN DEFAULT FALSE
 6. `rooms`: `id` PK, `room_code` VARCHAR(30) UNIQUE NOT NULL, `building_id` FK->buildings, `room_type_id` FK->room_types, `capacity` INT NOT NULL, `allow_multi_group` BOOLEAN DEFAULT FALSE, `features` JSON NULL, `unavailable_slots` JSON NULL
 
 ### 3. Staff, Accounts & PDPA
@@ -44,7 +44,7 @@ Monorepo using `pnpm` workspaces:
 10. `audit_logs`: `id` PK, `account_id` VARCHAR(36) NULL, `action` VARCHAR(50) NOT NULL, `entity` VARCHAR(50) NULL, `entity_id` VARCHAR(36) NULL, `before_data` JSON NULL, `after_data` JSON NULL, `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP, `INDEX idx_audit_entity(entity, entity_id)`
 
 ### 4. Students & Groups
-11. `student_groups`: `id` PK, `group_code` VARCHAR(30) UNIQUE NOT NULL, `department_id` FK->departments, `level` ENUM('ปวช.','ปวส.') NOT NULL, `year_no` TINYINT NOT NULL, `program_type` ENUM('ปกติ','ทวิภาคี','ภาคสมทบ') DEFAULT 'ปกติ', `student_count` INT NOT NULL, `lunch_period` INT NOT NULL (ปวช.=4, ปวส.=5), `allowed_days` JSON NOT NULL, `allowed_shift` ENUM('day','evening','both') DEFAULT 'day', `unavailable_slots` JSON NULL
+11. `student_groups`: `id` PK, `group_code` VARCHAR(30) UNIQUE NOT NULL, `department_id` FK->departments, `level` ENUM('ปวช.','ปวส.') NOT NULL, `year_no` TINYINT NOT NULL, `program_type` ENUM('ปกติ','ทวิภาคี','ภาคสมทบ') DEFAULT 'ปกติ', `student_count` INT NOT NULL, `lunch_period` INT NOT NULL (school rule: 5 = 12:00–13:00 for every level), `allowed_days` JSON NOT NULL, `allowed_shift` ENUM('day','evening','both') DEFAULT 'day', `unavailable_slots` JSON NULL, `advisor_staff_id` VARCHAR(36) NULL (ครูที่ปรึกษา; teaches the group's homeroom)
 12. `subgroups`: `id` PK, `group_id` FK->student_groups, `code` CHAR(1) NOT NULL (A, B), `student_count` INT NOT NULL, `UNIQUE uq_sub(group_id, code)`
 13. `students`: `id` PK, `student_code` VARCHAR(20) UNIQUE NOT NULL, `full_name` VARCHAR(150) NOT NULL, `group_id` FK->student_groups, `subgroup_id` VARCHAR(36) NULL
 
@@ -88,8 +88,9 @@ Monorepo using `pnpm` workspaces:
 - `room.csv` -> `rooms` (room_code, name/building, capacity, room_type)
 
 ## Constraint Catalog
-- **Hard (H01–H17 + Competition H18–H21):**
-  `H01 TEACHER_CLASH`, `H02 ROOM_CLASH`, `H03 GROUP_CLASH`, `H04 ROOM_CAPACITY`, `H05 ROOM_TYPE`, `H06 LUNCH_BREAK`, `H07 AVAILABILITY`, `H08 FIXED_BLOCK`, `H09 CONSECUTIVE`, `H10 ALLOWED_DAYS`, `H11 TEAM_TEACHING`, `H12 BUILDING_GAP`, `H13 TEACHER_DAILY_MAX`, `H14 TEACHER_CONSECUTIVE`, `H15 DAY_OFF`, `H16 EVENING_AFTER_DAY`, `H17 ELECTIVE_CLASH`, `H18 REGISTERED_ONLY`, `H19 ELIGIBLE_TEACHER`, `H20 HOURS_COMPLETE`, `H21 GROUP_AVAILABILITY`.
+- **Hard (H01–H17 + Competition H18–H21 + School H22–H23):**
+  `H01 TEACHER_CLASH`, `H02 ROOM_CLASH`, `H03 GROUP_CLASH`, `H04 ROOM_CAPACITY`, `H05 ROOM_TYPE`, `H06 LUNCH_BREAK`, `H07 AVAILABILITY`, `H08 FIXED_BLOCK`, `H09 CONSECUTIVE`, `H10 ALLOWED_DAYS`, `H11 TEAM_TEACHING`, `H12 BUILDING_GAP`, `H13 TEACHER_DAILY_MAX`, `H14 TEACHER_CONSECUTIVE`, `H15 DAY_OFF`, `H16 EVENING_AFTER_DAY`, `H17 ELECTIVE_CLASH`, `H18 REGISTERED_ONLY`, `H19 ELIGIBLE_TEACHER`, `H20 HOURS_COMPLETE`, `H21 GROUP_AVAILABILITY`, `H22 HOMEROOM_REQUIRED` (every group has a weekly homeroom), `H23 HOMEROOM_ADVISOR` (homeroom taught only by the group's advisor).
+- **School rules (`packages/shared/src/activity.ts`):** lunch = period 5 for students, teachers and rooms (H06 hard in every profile); activity periods = homeroom (`ACT-HR`) for every group + scouts (`ACT-SC`) for ปวช.; live DB migration: `pnpm.cmd --filter @ptc/server db:school-rules` (`--schema-only` adds just the column).
 - **Soft (S01–S07 + Competition S08–S13):**
   `S01 STUDENT_GAPS` (10), `S02 SUBJECT_SPREAD` (8), `S03 TIME_PREFERENCE` (5), `S04 ROOM_BEST_FIT` (3), `S05 TEACHER_LUNCH` (5), `S06 TEACHER_LOAD` (6), `S07 MIN_CHANGES` (20), `S08 TEACHER_GAPS`, `S09 THEORY_STREAK`, `S10 ROOM_CHANGES`, `S11 CONTENT_SEQUENCE`, `S12 DAY_SPAN`, `S13 GROUP_DAILY_BALANCE`.
 

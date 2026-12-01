@@ -14,13 +14,13 @@ import {
   resolveConstraintConfigs,
   resolveProfile,
 } from '../../packages/shared/src';
-import { THAI, world } from './fixtures';
+import { THAI, withHomeroom, world } from './fixtures';
 
 describe('Constraint Catalog & Built-in Profiles', () => {
-  it('registers all 21 Hard (H01-H21) and 13 Soft (S01-S13) codes with Thai names', () => {
-    expect(HARD_CONSTRAINT_CODES).toHaveLength(21);
+  it('registers all 23 Hard (H01-H23) and 13 Soft (S01-S13) codes with Thai names', () => {
+    expect(HARD_CONSTRAINT_CODES).toHaveLength(23);
     expect(SOFT_CONSTRAINT_CODES).toHaveLength(13);
-    expect(CONSTRAINT_CODES).toHaveLength(34);
+    expect(CONSTRAINT_CODES).toHaveLength(36);
     for (const code of CONSTRAINT_CODES) {
       const entry = CONSTRAINT_CATALOG[code];
       expect(entry.nameTh).toMatch(THAI);
@@ -28,12 +28,13 @@ describe('Constraint Catalog & Built-in Profiles', () => {
     }
   });
 
-  it('configures `competition` profile with Core 10 Hard / 10 Soft and `default` with all Hard + S01-S07', () => {
+  it('configures `competition` profile with Core Hard + school rules / 10 Soft and `default` with all Hard + S01-S07', () => {
     const comp = resolveProfile('competition');
-    expect(activeCodes(comp, 'hard')).toEqual(['H01', 'H02', 'H03', 'H04', 'H06', 'H07', 'H18', 'H19', 'H20', 'H21']);
+    expect(activeCodes(comp, 'hard')).toEqual(['H01', 'H02', 'H03', 'H04', 'H06', 'H07', 'H18', 'H19', 'H20', 'H21', 'H22', 'H23']);
     expect(activeCodes(comp, 'soft').sort()).toEqual(
       ['H05', 'H09', 'S01', 'S06', 'S08', 'S09', 'S10', 'S11', 'S12', 'S13'].sort(),
     );
+    expect(comp.H06.params).toMatchObject({ lunchPeriodByLevel: { 'ปวช.': 5, 'ปวส.': 5 } });
     expect(comp.H08.mode).toBe('off');
     expect(comp.H13.mode).toBe('off');
 
@@ -51,7 +52,7 @@ describe('Constraint Catalog & Built-in Profiles', () => {
     expect(tf.S06.weight).toBeGreaterThan(rf.S06.weight);
     expect(rf.S04.weight).toBeGreaterThan(tf.S04.weight);
     expect(rf.S10.weight).toBeGreaterThan(tf.S10.weight);
-    expect(getProfileConfigs('competition')).toHaveLength(34);
+    expect(getProfileConfigs('competition')).toHaveLength(36);
   });
 
   it('merges catalog -> profile -> constraintConfigs -> overrides in order', () => {
@@ -73,10 +74,10 @@ describe('Constraint Catalog & Built-in Profiles', () => {
 
 describe('evaluateSchedule, Fitness, Multi-Objective & QualitySummary4D', () => {
   it('computes fitness = 1000 / (1 + totalPenalty) and clean evaluation on valid competition schedule', () => {
-    const w = world()
-      .only('O_TH_G1', 'O_LAB_G1')
+    const w = withHomeroom(world().only('O_TH_G1', 'O_LAB_G1'))
       .place({ id: 'a', offering: 'O_TH_G1', day: 1, start: 1, duration: 2, room: 'R1' })
-      .place({ id: 'b', offering: 'O_LAB_G1', day: 2, start: 1, duration: 3, room: 'LAB1' });
+      .place({ id: 'b', offering: 'O_LAB_G1', day: 2, start: 1, duration: 3, room: 'LAB1' })
+      .place({ id: 'hr', offering: 'O_HR_G1', day: 1, start: 3, room: 'R1' });
     w.ctx.profileName = 'competition';
 
     const report = evaluateSchedule(w.ctx);
@@ -94,11 +95,11 @@ describe('evaluateSchedule, Fitness, Multi-Objective & QualitySummary4D', () => 
   });
 
   it('populates failed XAI entries with weights/penalties when soft/hard violations occur', () => {
-    const w = world()
-      .only('O_TH_G1', 'O_MATH_G1')
+    const w = withHomeroom(world().only('O_TH_G1', 'O_MATH_G1'))
       .place({ id: 'a', offering: 'O_TH_G1', day: 1, start: 1, duration: 2, room: 'R1' })
-      .place({ id: 'b', offering: 'O_MATH_G1', day: 1, start: 5, duration: 1, room: 'R2', segment: 0 })
-      .place({ id: 'c', offering: 'O_MATH_G1', day: 1, start: 7, duration: 1, room: 'R2', segment: 1 }); // S01 gaps + S10 room change
+      .place({ id: 'b', offering: 'O_MATH_G1', day: 1, start: 6, duration: 1, room: 'R2', segment: 0 })
+      .place({ id: 'c', offering: 'O_MATH_G1', day: 1, start: 8, duration: 1, room: 'R2', segment: 1 }) // S01 gaps + S10 room change
+      .place({ id: 'hr', offering: 'O_HR_G1', day: 3, start: 1, room: 'R1' });
     w.ctx.profileName = 'competition';
 
     const report = evaluateSchedule(w.ctx, { includePassedExplanations: false });

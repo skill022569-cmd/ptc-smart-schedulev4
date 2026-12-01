@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
-import type { ScheduleEvaluationContext } from '@ptc/shared';
+import { ROOM_TYPE_LABELS_TH, roomTypeLabelTh, type ScheduleEvaluationContext } from '@ptc/shared';
 import { db } from '../db/client';
 import {
   auditLogs,
@@ -9,6 +9,7 @@ import {
   electiveEnrollments,
   offeringGroups,
   offeringTeachers,
+  roomTypes,
   scheduleExceptions,
   scheduleItems,
   scheduleItemTeachers,
@@ -28,6 +29,8 @@ export const NewSubjectSchema = z
     credits: z.number().int().min(0).max(10),
     category: z.enum(['general', 'core', 'elective', 'activity']),
     roomTypeId: z.string().min(1).nullable().optional(),
+    /** A standard type not yet in the database (e.g. `dome`): created on save. */
+    roomTypeCode: z.enum(Object.keys(ROOM_TYPE_LABELS_TH) as [string, ...string[]]).nullable().optional(),
     groupIds: z.array(z.string().min(1)).min(1).max(20),
     staffId: z.string().min(1),
   })
@@ -53,11 +56,20 @@ export async function addSubject(
   if (!ctx.staff.some((s) => s.id === input.staffId)) throw new Error('ไม่พบครูผู้สอนที่เลือก');
   if (input.roomTypeId && !ctx.roomTypes.some((r) => r.id === input.roomTypeId)) throw new Error('ไม่พบประเภทห้องที่เลือก');
 
+  // Standard room type picked by code: reuse the existing row, or create it with its Thai name.
+  const existingType = input.roomTypeCode ? ctx.roomTypes.find((r) => r.code === input.roomTypeCode) : undefined;
+  const newRoomType =
+    input.roomTypeCode && !existingType
+      ? { id: randomUUID(), code: input.roomTypeCode, name: roomTypeLabelTh(input.roomTypeCode), isLab: input.roomTypeCode.startsWith('lab_') }
+      : null;
+  const roomTypeId = input.roomTypeId ?? existingType?.id ?? newRoomType?.id ?? null;
+
   const periods = input.theoryHours + input.practiceHours;
   const subjectId = randomUUID();
   const offeringId = randomUUID();
   const itemId = versionId ? randomUUID() : null;
   await db.transaction(async (tx) => {
+    if (newRoomType) await tx.insert(roomTypes).values(newRoomType as never);
     await tx.insert(subjects).values({
       id: subjectId,
       subjectCode: input.subjectCode,
@@ -67,7 +79,7 @@ export async function addSubject(
       practiceHours: input.practiceHours,
       credits: input.credits,
       category: input.category,
-      requiredRoomTypeId: input.roomTypeId ?? null,
+      requiredRoomTypeId: roomTypeId,
       defaultSplit: null,
       mustBeConsecutive: false,
       timePreference: 'any',
@@ -79,7 +91,7 @@ export async function addSubject(
       offeringType: 'regular',
       periodsPerWeek: periods,
       splitPattern: [periods],
-      roomTypeId: input.roomTypeId ?? null,
+      roomTypeId,
       sectionNo: null,
       maxStudents: null,
     } as never);

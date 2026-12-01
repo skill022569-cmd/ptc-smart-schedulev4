@@ -198,6 +198,8 @@ export const studentGroups = mysqlTable('student_groups', {
   allowedDays: json('allowed_days').$type<number[]>().notNull(),
   allowedShift: mysqlEnum('allowed_shift', ['day', 'evening', 'both']).default('day'),
   unavailableSlots: json('unavailable_slots').$type<SlotRef[]>(),
+  /** ครูที่ปรึกษา — teaches the group's homeroom (H23). Plain column, like accounts.staff_id. */
+  advisorStaffId: varchar('advisor_staff_id', { length: 36 }),
 });
 
 export const subgroups = mysqlTable(

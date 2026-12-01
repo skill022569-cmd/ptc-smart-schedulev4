@@ -1,5 +1,6 @@
 import type { HardConstraintCode } from '../../types';
 import type { ConstraintEvaluator } from '../types';
+import { evaluateH22, evaluateH23 } from './activity';
 import { evaluateH01, evaluateH02, evaluateH03 } from './clash';
 import { computeOfferingHours, evaluateH17, evaluateH18, evaluateH20 } from './curriculum';
 import { evaluateH04, evaluateH05, evaluateH12 } from './room';
@@ -28,6 +29,8 @@ export const HARD_EVALUATORS: Readonly<Record<HardConstraintCode, ConstraintEval
   H19: evaluateH19,
   H20: evaluateH20,
   H21: evaluateH21,
+  H22: evaluateH22,
+  H23: evaluateH23,
 };
 
 export {
@@ -53,5 +56,7 @@ export {
   evaluateH19,
   evaluateH20,
   evaluateH21,
+  evaluateH22,
+  evaluateH23,
 };
 export type { OfferingHours, OfferingHoursTrack } from './curriculum';

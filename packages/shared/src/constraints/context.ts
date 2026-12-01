@@ -66,7 +66,7 @@ export interface UnitTimeline {
   days: DayTimeline;
 }
 
-export const DEFAULT_LUNCH_BY_LEVEL: Record<EducationLevel, number> = { 'ปวช.': 4, 'ปวส.': 5 };
+export const DEFAULT_LUNCH_BY_LEVEL: Record<EducationLevel, number> = { 'ปวช.': 5, 'ปวส.': 5 };
 export const DEFAULT_EVENING_START_PERIOD = 10;
 
 export const slotKey = (day: number, period: number) => `${day}:${period}`;

@@ -322,6 +322,8 @@ export interface NewSubject {
   credits: number;
   category: 'general' | 'core' | 'elective' | 'activity';
   roomTypeId: string | null;
+  /** Standard room type not yet in the database (e.g. dome): created on save. */
+  roomTypeCode?: string | null;
   groupIds: string[];
   staffId: string;
 }
@@ -512,6 +514,13 @@ export const api = {
       `/api/schedule/${encodeURIComponent(versionId)}/items/${encodeURIComponent(itemId)}`,
       { method: 'PATCH', body: JSON.stringify(patch) },
     ),
+  staffCards: () =>
+    cachedGet<{ profiles: Record<string, { nickname: string | null; expertise: string | null; education: string | null }> }>('/api/staff/cards'),
+  setAdvisor: (groupId: string, staffId: string | null) =>
+    mutateRequest<{ ok: true; createdOffering: boolean; messageTh: string }>(`/api/groups/${encodeURIComponent(groupId)}/advisor`, {
+      method: 'PUT',
+      body: JSON.stringify({ staffId }),
+    }),
   staffProfile: (employeeCode: string) =>
     rawRequest<{ profile: StaffProfile | null; history: StaffHistoryEntry[] }>(`/api/staff/${encodeURIComponent(employeeCode)}/profile`),
   saveStaffProfile: (employeeCode: string, profile: Omit<StaffProfile, 'employeeCode' | 'updatedAt'>) =>

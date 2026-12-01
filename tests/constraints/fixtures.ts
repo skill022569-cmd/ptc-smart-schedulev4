@@ -80,6 +80,7 @@ function group(id: string, code: string, level: 'ปวช.' | 'ปวส.', stu
     allowedDays: [1, 2, 3, 4, 5],
     allowedShift: 'day',
     unavailableSlots: null,
+    advisorStaffId: null,
     ...extra,
   };
 }
@@ -305,6 +306,14 @@ export class World {
 }
 
 export const world = () => new World();
+
+/** G1 gets advisor T1 and a weekly homeroom offering `O_HR_G1` taught by T1 (H22/H23). */
+export function withHomeroom(w: World): World {
+  w.ctx.subjects.push(subject('SUB_HR', 'กิจกรรมโฮมรูม', 0, 1, { category: 'activity', credits: 0 }));
+  w.ctx.eligibilities.push({ staffId: 'T1', subjectId: 'SUB_HR', groupId: null });
+  w.group('G1').advisorStaffId = 'T1';
+  return w.offering({ id: 'O_HR_G1', subject: 'SUB_HR', groups: ['G1'], ppw: 1, type: 'activity', teachers: ['T1'] });
+}
 
 /** Every violation must use a known template whose placeholders are all supplied. */
 export function expectWellFormed(vs: readonly ConstraintViolation[]): void {

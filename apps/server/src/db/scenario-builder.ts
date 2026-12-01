@@ -39,7 +39,17 @@ import type {
   TimePreference,
   TimeSlot,
 } from '@ptc/shared';
-import { HARD_CONSTRAINT_NAMES, SOFT_CONSTRAINT_NAMES, TABLE_NAMES } from '@ptc/shared';
+import {
+  HARD_CONSTRAINT_NAMES,
+  HOMEROOM_SUBJECT_CODE,
+  HOMEROOM_SUBJECT_NAME,
+  ROOM_TYPE_LABELS_TH,
+  SCHOOL_LUNCH_PERIOD,
+  SCOUT_SUBJECT_CODE,
+  SCOUT_SUBJECT_NAME,
+  SOFT_CONSTRAINT_NAMES,
+  TABLE_NAMES,
+} from '@ptc/shared';
 import { hashDemoPassword } from '../lib/password';
 
 // ---------------------------------------------------------------------------
@@ -74,21 +84,15 @@ const intBetween = (rng: () => number, min: number, max: number) => min + Math.f
 // Static catalogs
 // ---------------------------------------------------------------------------
 
-export const LUNCH_PERIOD_BY_LEVEL: Record<EducationLevel, number> = { 'ปวช.': 4, 'ปวส.': 5 };
+export const LUNCH_PERIOD_BY_LEVEL: Record<EducationLevel, number> = { 'ปวช.': SCHOOL_LUNCH_PERIOD, 'ปวส.': SCHOOL_LUNCH_PERIOD };
 const DAYS = [1, 2, 3, 4, 5];
 const PERIODS = [1, 2, 3, 4, 5, 6, 7, 8];
 const ACADEMIC_YEAR = 2569;
 const CURRICULUM_YEAR: Record<EducationLevel, number> = { 'ปวช.': 2562, 'ปวส.': 2563 };
 
-const ROOM_TYPE_DEFS: ReadonlyArray<{ code: RoomTypeCode; name: string; isLab: boolean }> = [
-  { code: 'theory', name: 'ห้องเรียนทฤษฎี', isLab: false },
-  { code: 'lecture_hall', name: 'ห้องบรรยายรวม', isLab: false },
-  { code: 'lab_com', name: 'ห้องปฏิบัติการคอมพิวเตอร์', isLab: true },
-  { code: 'lab_network', name: 'ห้องปฏิบัติการเครือข่าย', isLab: true },
-  { code: 'lab_ai', name: 'ห้องปฏิบัติการปัญญาประดิษฐ์', isLab: true },
-  { code: 'lab_graphic', name: 'ห้องปฏิบัติการกราฟิก', isLab: true },
-  { code: 'activity_yard', name: 'ลานกิจกรรม', isLab: false },
-];
+const ROOM_TYPE_DEFS: ReadonlyArray<{ code: RoomTypeCode; name: string; isLab: boolean }> = (
+  Object.keys(ROOM_TYPE_LABELS_TH) as RoomTypeCode[]
+).map((code) => ({ code, name: ROOM_TYPE_LABELS_TH[code], isLab: code.startsWith('lab_') }));
 
 type Discipline = 'thai' | 'english' | 'math' | 'science' | 'social' | 'pe' | 'business' | 'computer';
 type LevelYear = 'ปวช.1' | 'ปวช.2' | 'ปวช.3' | 'ปวส.1' | 'ปวส.2';
@@ -423,11 +427,12 @@ function buildConstraintConfigs(scope: string): ConstraintConfig[] {
   for (const code of Object.keys(SOFT_CONSTRAINT_NAMES) as SoftConstraintCode[]) {
     push('competition', code, 'soft', SOFT_WEIGHTS[code], CONSTRAINT_PARAMS[code] ?? null);
   }
-  // default: core rules only (H01–H17, S01–S07); Core 1.3 allows 4 consecutive periods as soft.
+  // default: core rules only (H01–H17, S01–S07) + school homeroom rules H22/H23;
+  // Core 1.3 allows 4 consecutive periods as soft.
   for (const code of Object.keys(HARD_CONSTRAINT_NAMES) as HardConstraintCode[]) {
     const n = Number(code.slice(1));
     if (code === 'H14') push('default', code, 'soft', 6, { maxConsecutive: 4 });
-    else push('default', code, n <= 17 ? 'hard' : 'off', 0, CONSTRAINT_PARAMS[code] ?? null);
+    else push('default', code, n <= 17 || n >= 22 ? 'hard' : 'off', 0, CONSTRAINT_PARAMS[code] ?? null);
   }
   for (const code of Object.keys(SOFT_CONSTRAINT_NAMES) as SoftConstraintCode[]) {
     const n = Number(code.slice(1));
@@ -591,6 +596,7 @@ function buildScenario(spec: ScenarioSpec): ScenarioDataset {
       allowedDays: [...DAYS],
       allowedShift: 'day',
       unavailableSlots: g.unavailable ?? null,
+      advisorStaffId: null, // assigned below, once core teachers are known
     });
     const subIds: Record<'A' | 'B', string> | null = g.subgroups
       ? { A: id('subgroup', groupCode, 'A'), B: id('subgroup', groupCode, 'B') }
@@ -749,6 +755,66 @@ function buildScenario(spec: ScenarioSpec): ScenarioDataset {
     for (let i = 0; i < groups.length; i += spec.combineSize) {
       const chunk = groups.slice(i, i + spec.combineSize);
       addOffering(subject, def, chunk, chunk.length > 1 ? 'combined' : 'regular');
+    }
+  }
+
+  // Advisors & activity periods ---------------------------------------------------
+  // Each group gets a core teacher of its department as advisor (ครูที่ปรึกษา), who teaches
+  // its weekly homeroom (H22/H23). ปวช. groups also have one scout period, led by the advisor.
+  const advising = new Map<string, number>();
+  for (const group of studentGroups) {
+    const deptCode = groupSpecs.get(group.id)!.dept;
+    const pool = coreTeachersByDept.get(deptCode) ?? staff.filter((s) => s.departmentId === group.departmentId).map((s) => s.id);
+    if (pool.length === 0) throw new Error(`[${scope}] group ${group.groupCode} has no teacher to be its advisor`);
+    const advisor = pool.reduce((best, c) =>
+      (advising.get(c) ?? 0) < (advising.get(best) ?? 0) || ((advising.get(c) ?? 0) === (advising.get(best) ?? 0) && load.get(c)! < load.get(best)!) ? c : best,
+    );
+    advising.set(advisor, (advising.get(advisor) ?? 0) + 1);
+    group.advisorStaffId = advisor;
+  }
+  // One activity subject for every level (subject codes stay unique in the dataset).
+  const activitySubject = (code: string, name: string, roomType: RoomTypeCode | null): Subject => {
+    const rt = resolveRoomType(roomType);
+    const s: Subject = {
+      id: id('subject', code, CURRICULUM_YEAR['ปวช.']),
+      subjectCode: code,
+      curriculumYear: CURRICULUM_YEAR['ปวช.'],
+      subjectName: name,
+      theoryHours: 0,
+      practiceHours: 1,
+      credits: 0,
+      category: 'activity',
+      requiredRoomTypeId: rt ? roomTypeId.get(rt)! : null,
+      defaultSplit: [1],
+      mustBeConsecutive: false,
+      timePreference: 'any',
+    };
+    if (!subjects.some((x) => x.id === s.id)) subjects.push(s);
+    return s;
+  };
+  for (const group of studentGroups) {
+    const activities = [activitySubject(HOMEROOM_SUBJECT_CODE, HOMEROOM_SUBJECT_NAME, null)];
+    if (group.level === 'ปวช.') activities.push(activitySubject(SCOUT_SUBJECT_CODE, SCOUT_SUBJECT_NAME, 'dome'));
+    for (const subject of activities) {
+      const offeringId = id('offering', subject.subjectCode, group.groupCode);
+      courseOfferings.push({
+        id: offeringId,
+        termId: term.id,
+        subjectId: subject.id,
+        offeringType: 'activity',
+        periodsPerWeek: 1,
+        splitPattern: [1],
+        roomTypeId: subject.requiredRoomTypeId,
+        sectionNo: null,
+        maxStudents: group.studentCount,
+      });
+      offeringGroups.push({ offeringId, groupId: group.id });
+      offeringTeachers.push({ offeringId, staffId: group.advisorStaffId!, subgroupCode: null, role: 'main' });
+      // PK is (staff_id, subject_id): an advisor of two groups gets one eligibility row.
+      if (!eligibility.some((e) => e.staffId === group.advisorStaffId && e.subjectId === subject.id)) {
+        eligibility.push({ staffId: group.advisorStaffId!, subjectId: subject.id, groupId: null });
+      }
+      load.set(group.advisorStaffId!, load.get(group.advisorStaffId!)! + 1);
     }
   }
 
@@ -1072,7 +1138,7 @@ export function scenarioToDataset7Files(scenario: ScenarioDataset): Record<Datas
   return {
     timeslot: toCsv(['day', 'period', 'start_time', 'end_time', 'shift', 'type'], timeslotRows),
     student_group: toCsv(
-      ['group_code', 'group_name', 'department', 'level', 'year', 'student_count', 'lunch_period', 'allowed_days', 'unavailable_slots'],
+      ['group_code', 'group_name', 'department', 'level', 'year', 'student_count', 'lunch_period', 'allowed_days', 'unavailable_slots', 'advisor'],
       t.student_groups.map((g) => [
         g.groupCode,
         `${deptName.get(g.departmentId)?.replace('แผนกวิชา', '') ?? ''} ${g.level}${g.yearNo}`,
@@ -1083,6 +1149,7 @@ export function scenarioToDataset7Files(scenario: ScenarioDataset): Record<Datas
         g.lunchPeriod,
         g.allowedDays.join(';'),
         slotsCell(g.unavailableSlots),
+        g.advisorStaffId ? staffCode.get(g.advisorStaffId) : '',
       ]),
     ),
     register: toCsv(

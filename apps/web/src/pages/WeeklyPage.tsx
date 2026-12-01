@@ -71,6 +71,8 @@ export function WeeklyPage({
   const [reason, setReason] = useState('');
   const [trayPickId, setTrayPickId] = useState<string | null>(null);
   const [msg, setMsg] = useState('');
+  /** The class just deleted for this week, so it can be put back with one click (ยกเลิกการลบ). */
+  const [undoRemove, setUndoRemove] = useState<Occurrence | null>(null);
   const [err, setErr] = useState('');
 
   const loadWeekly = async () => {
@@ -188,6 +190,7 @@ export function WeeklyPage({
       },
     ]);
   const run = async (label: string, send: () => Promise<unknown>) => {
+    setUndoRemove(null);
     setErr('');
     setMsg(label);
     setSelectedId(null);
@@ -239,7 +242,7 @@ export function WeeklyPage({
     const what = `${subjectOf(o)?.subjectCode ?? ''} ${slotText(o.date, o.period)}`;
     if (!isAdmin) return ask(`ลบคาบ ${what} (เฉพาะสัปดาห์นี้) `, { kind: 'remove_week', itemId: o.item.id, date: o.originalDate });
     glide(() => localSet(o, null, null, true));
-    void run(`ลบคาบ ${what} แล้ว (เฉพาะสัปดาห์นี้ — กด "คืนตามตารางหลัก" เพื่อเอากลับ)`, () => api.removeDated(o.item.id, o.originalDate));
+    void run(`ลบคาบ ${what} แล้ว (เฉพาะสัปดาห์นี้)`, () => api.removeDated(o.item.id, o.originalDate)).then(() => setUndoRemove(o));
   };
   const restore = (o: Occurrence) => {
     glide(() => setExceptions((xs) => xs.filter((e) => !(e.itemId === o.item.id && e.exceptionDate === o.originalDate))));
@@ -564,7 +567,24 @@ export function WeeklyPage({
         )}
       </div>
 
-      {msg && !err && <div className="anim-alert rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">✓ {msg}</div>}
+      {msg && !err && (
+        <div className="anim-alert flex items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+          <span>✓ {msg}</span>
+          {undoRemove && (
+            <button
+              type="button"
+              onClick={() => {
+                const o = undoRemove;
+                setUndoRemove(null);
+                restore(o);
+              }}
+              className="inline-flex shrink-0 items-center gap-1 rounded-md border border-emerald-300 bg-white px-2.5 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+            >
+              <RotateCcw className="h-3.5 w-3.5" /> ยกเลิกการลบ
+            </button>
+          )}
+        </div>
+      )}
       {err && <div className="anim-alert rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{err}</div>}
       {placing && (
         <div className="flex items-center justify-between rounded-lg border border-gold-500 bg-gold-100 px-3 py-2 text-sm text-slate-800">

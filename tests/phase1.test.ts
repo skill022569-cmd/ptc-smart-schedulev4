@@ -168,6 +168,7 @@ function checkReferentialIntegrity(s: ScenarioDataset): void {
     ref(subjects, r.subjectId, 'eligibility.subject_id');
     ref(groups, r.groupId, 'eligibility.group_id');
   }
+  for (const g of t.student_groups) ref(staff, g.advisorStaffId, 'student_groups.advisor_staff_id');
   for (const r of t.fixed_blocks) {
     ref(terms, r.termId, 'fixed_blocks.term_id');
     ref(rooms, r.roomId, 'fixed_blocks.room_id');
@@ -244,8 +245,8 @@ describe('scenarios/Q01.json', () => {
     expect(q01.data.code).toBe('Q01');
     expect(t.departments).toHaveLength(1);
     expect(t.student_groups).toHaveLength(4);
-    expect(t.student_groups.filter((g) => g.level === 'ปวช.' && g.lunchPeriod === 4)).toHaveLength(2);
-    expect(t.student_groups.filter((g) => g.level === 'ปวส.' && g.lunchPeriod === 5)).toHaveLength(2);
+    // School rule: lunch is period 5 for every level; every group has an advisor (ครูที่ปรึกษา).
+    expect(t.student_groups.every((g) => g.lunchPeriod === 5 && g.advisorStaffId)).toBe(true);
     expect(t.staff).toHaveLength(8);
     expect(t.rooms).toHaveLength(6);
     const typeCode = new Map(t.room_types.map((r) => [r.id, r.code]));
@@ -259,18 +260,18 @@ describe('scenarios/Q01.json', () => {
     expect(t.time_slots.reduce((n, s) => n + s.openDays.length, 0)).toBe(40);
     expect(q01.data.meta.totalSlots).toBe(40);
     expect(t.room_types.map((r) => r.code).sort()).toEqual(
-      ['activity_yard', 'lab_ai', 'lab_com', 'lab_graphic', 'lab_network', 'lecture_hall', 'theory'],
+      ['activity_yard', 'dome', 'lab_ai', 'lab_com', 'lab_graphic', 'lab_network', 'lecture_hall', 'theory'],
     );
     expect(t.subjects.length).toBeGreaterThanOrEqual(20);
     expect(t.course_offerings.length).toBeGreaterThanOrEqual(30);
     expect(t.course_offerings.some((o) => o.offeringType === 'split')).toBe(true);
   });
 
-  it('ships competition & default constraint profiles covering H01–H21 and S01–S13', () => {
+  it('ships competition & default constraint profiles covering H01–H23 and S01–S13', () => {
     const cc = q01.data.tables.constraint_configs;
     for (const profile of ['competition', 'default']) {
       const codes = cc.filter((c) => c.profileName === profile).map((c) => c.code);
-      expect(codes).toHaveLength(34);
+      expect(codes).toHaveLength(36);
     }
     const competition = new Map(cc.filter((c) => c.profileName === 'competition').map((c) => [c.code, c]));
     expect(competition.get('H14')).toMatchObject({ mode: 'hard', params: { maxConsecutive: 3 } });
@@ -278,6 +279,8 @@ describe('scenarios/Q01.json', () => {
     const def = new Map(cc.filter((c) => c.profileName === 'default').map((c) => [c.code, c]));
     expect(def.get('H14')).toMatchObject({ mode: 'soft', params: { maxConsecutive: 4 } });
     expect(def.get('H21')?.mode).toBe('off');
+    expect(def.get('H22')?.mode).toBe('hard');
+    expect(def.get('H23')?.mode).toBe('hard');
   });
 
   it('has 5 demo accounts with verifiable password hashes', () => {
@@ -320,7 +323,14 @@ describe('scenarios/Q21.json', () => {
     expect(t.course_offerings.some((o) => o.offeringType === 'combined')).toBe(true);
     expect(t.subgroups.length).toBeGreaterThan(0);
     expect(t.accounts).toHaveLength(5);
-    expect(t.constraint_configs).toHaveLength(68);
+    expect(t.constraint_configs).toHaveLength(72);
+    // Every group has one homeroom offering taught by its advisor.
+    const hr = t.subjects.find((s) => s.subjectCode === 'ACT-HR')!;
+    for (const g of t.student_groups) {
+      const offs = t.course_offerings.filter((o) => o.subjectId === hr.id && t.offering_groups.some((og) => og.offeringId === o.id && og.groupId === g.id));
+      expect(offs).toHaveLength(1);
+      expect(t.offering_teachers.filter((ot) => ot.offeringId === offs[0]!.id).map((ot) => ot.staffId)).toEqual([g.advisorStaffId]);
+    }
   });
 
   it('is referentially consistent', () => checkReferentialIntegrity(q21.data));
@@ -364,9 +374,9 @@ function cleanEnglishFiles(): Record<string, string> {
   return {
     timeslot: csv('day,period,start_time,end_time,type', ...timeslotRows),
     student_group: csv(
-      'group_code,group_name,student_count,level,unavailable_slots',
-      'G1,IT ปวช.1/1,30,ปวช.,',
-      'G2,IT ปวช.1/2,25,ปวช.,"5:5;5:6"',
+      'group_code,group_name,student_count,level,unavailable_slots,advisor',
+      'G1,IT ปวช.1/1,30,ปวช.,,T1',
+      'G2,IT ปวช.1/2,25,ปวช.,"5:5;5:6",T2',
     ),
     register: csv('offering_code,subject_code,group_code', 'R1,S1,G1', 'R2,S2,G1', 'R3,S1,G2', 'R4,S3,"G1;G2"'),
     subject: csv(

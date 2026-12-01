@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { computeOfferingHours, EvaluationIndex } from '../../packages/shared/src';
-import { ev, keysOf, penaltyOf, world } from './fixtures';
+import { ev, keysOf, penaltyOf, withHomeroom, world } from './fixtures';
 
 describe('H01 TEACHER_CLASH', () => {
   it('passes when a teacher teaches consecutive periods', () => {
@@ -429,5 +429,35 @@ describe('H21 GROUP_AVAILABILITY', () => {
     w.group('G1').unavailableSlots = [{ day: 5, period: 1 }];
     w.place({ id: 'a', offering: 'O_TH_G1', day: 5, start: 1 }).place({ id: 'b', offering: 'O_TH_G2', day: 7, start: 1 });
     expect(keysOf(ev(w, 'H21'))).toEqual(['H21.violation', 'H21.slot_invalid']);
+  });
+});
+
+describe('H22 HOMEROOM_REQUIRED', () => {
+  it('passes when every group of the term has a placed homeroom', () => {
+    const w = withHomeroom(world().only('O_TH_G1')).place({ id: 'hr', offering: 'O_HR_G1', day: 3, start: 1 });
+    expect(ev(w, 'H22')).toEqual([]);
+  });
+
+  it('fails for a group whose homeroom is missing or still in the tray', () => {
+    expect(keysOf(ev(world().only('O_TH_G1', 'O_TH_G2'), 'H22'))).toEqual(['H22.missing', 'H22.missing']);
+    const tray = withHomeroom(world().only('O_TH_G1')).place({ id: 'hr', offering: 'O_HR_G1', status: 'unplaced_tray', day: null, start: null });
+    expect(ev(tray, 'H22')).toMatchObject([{ messageKey: 'H22.missing', resourceId: 'G1' }]);
+  });
+});
+
+describe('H23 HOMEROOM_ADVISOR', () => {
+  it('passes when the advisor teaches the homeroom; ignores other subjects', () => {
+    const w = withHomeroom(world()).place({ id: 'hr', offering: 'O_HR_G1', day: 3, start: 1 }).place({ id: 'a', offering: 'O_TH_G1' });
+    expect(ev(w, 'H23')).toEqual([]);
+  });
+
+  it('fails when another teacher teaches it, or the group has no advisor', () => {
+    const wrong = withHomeroom(world()).place({ id: 'hr', offering: 'O_HR_G1', day: 3, start: 1, teachers: ['T2'] });
+    expect(ev(wrong, 'H23')).toMatchObject([{ messageKey: 'H23.wrong_teacher', params: { advisor: 'ครูหนึ่ง', teachers: 'ครูสอง' } }]);
+    const extra = withHomeroom(world()).place({ id: 'hr', offering: 'O_HR_G1', day: 3, start: 1, teachers: ['T1', 'T2'] });
+    expect(keysOf(ev(extra, 'H23'))).toEqual(['H23.wrong_teacher']);
+    const noAdvisor = withHomeroom(world()).place({ id: 'hr', offering: 'O_HR_G1', day: 3, start: 1 });
+    noAdvisor.group('G1').advisorStaffId = null;
+    expect(keysOf(ev(noAdvisor, 'H23'))).toEqual(['H23.no_advisor']);
   });
 });

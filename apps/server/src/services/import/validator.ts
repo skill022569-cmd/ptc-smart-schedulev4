@@ -18,10 +18,10 @@ import type {
   SubjectCsvRow,
   TeacherCsvRow,
 } from '@ptc/shared';
-import { DATASET7_FILE_KEYS } from '@ptc/shared';
+import { DATASET7_FILE_KEYS, SCHOOL_LUNCH_PERIOD } from '@ptc/shared';
 
 /** Default lunch period when `student_group.csv` has no lunch column (CLAUDE.md: ปวช.=4, ปวส.=5). */
-export const DEFAULT_LUNCH_PERIOD: Record<EducationLevel, number> = { 'ปวช.': 4, 'ปวส.': 5 };
+export const DEFAULT_LUNCH_PERIOD: Record<EducationLevel, number> = { 'ปวช.': SCHOOL_LUNCH_PERIOD, 'ปวส.': SCHOOL_LUNCH_PERIOD };
 export const DEFAULT_MAX_WEEKLY_PERIODS = 24;
 const NON_CLASSROOM_TYPES = new Set(['activity_yard']);
 
@@ -225,6 +225,22 @@ export function validateDataset7(bundle: Dataset7Bundle): Dataset7ValidationResu
         ...(similar.length > 0 ? [`ตรวจสอบการพิมพ์รหัสกลุ่ม อาจหมายถึง: ${similar.join(', ')}`] : []),
         `เพิ่มกลุ่ม ${gc} ใน student_group.csv พร้อมจำนวนนักเรียน`,
         'หากเป็นการเรียนรวมหลายกลุ่ม ให้คั่นรหัสกลุ่มด้วย ; เช่น G1;G2',
+      ]);
+    }
+  }
+
+  // Advisor (ครูที่ปรึกษา): needed for the homeroom rules H22/H23.
+  for (const g of studentGroups) {
+    if (!g.advisorCode) {
+      add('warning', 'UNKNOWN_TEACHER_REF', 'student_group', g.rowNo, `กลุ่ม ${g.groupCode} ยังไม่ได้ระบุครูที่ปรึกษา จึงจัดคาบโฮมรูมไม่ได้`, [
+        'เพิ่มคอลัมน์ advisor (ครูที่ปรึกษา) ใน student_group.csv เป็นรหัสครูจาก teacher.csv',
+        'หรือกำหนดครูที่ปรึกษาภายหลังในหน้า "บุคลากรและกลุ่มเรียน"',
+      ]);
+    } else if (!teacherByCode.has(key(g.advisorCode))) {
+      const similar = findSimilarCodes(g.advisorCode, teacherByCode.keys());
+      add('error', 'UNKNOWN_TEACHER_REF', 'student_group', g.rowNo, `กลุ่ม ${g.groupCode} ระบุครูที่ปรึกษา "${g.advisorCode}" ซึ่งไม่มีใน teacher.csv`, [
+        ...(similar.length > 0 ? [`อาจหมายถึงรหัสครู: ${similar.join(', ')}`] : []),
+        'แก้รหัสครูที่ปรึกษาให้ตรงกับ teacher.csv',
       ]);
     }
   }

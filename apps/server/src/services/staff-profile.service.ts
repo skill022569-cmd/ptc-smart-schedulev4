@@ -65,6 +65,18 @@ export async function getStaffProfile(employeeCode: string): Promise<StaffProfil
   return rows[0] ? toProfile(rows[0]) : null;
 }
 
+/** Short public card fields of every staff member (no email): for the staff directory cards. */
+export async function listStaffCardProfiles(): Promise<Record<string, { nickname: string | null; expertise: string | null; education: string | null }>> {
+  await ensureTable();
+  const [rows] = await pool.query<RowDataPacket[]>('SELECT * FROM staff_profiles');
+  const out: Record<string, { nickname: string | null; expertise: string | null; education: string | null }> = {};
+  for (const r of rows) {
+    const pr = toProfile(r);
+    out[String(r.employee_code)] = { nickname: pr.nickname, expertise: pr.expertise, education: pr.education };
+  }
+  return out;
+}
+
 export async function saveStaffProfile(
   employeeCode: string,
   fields: Partial<Record<ProfileField, string | null>>,

@@ -3,6 +3,7 @@
  * `commitDataset7ToDb` and the end-to-end test.
  */
 import { stableId } from '../../db/scenario-builder';
+import { HOMEROOM_SUBJECT_CODE, HOMEROOM_SUBJECT_NAME, SCHOOL_LUNCH_PERIOD, isHomeroomSubject, roomTypeLabelTh } from '@ptc/shared';
 import type {
   CourseOffering,
   Dataset7Bundle,
@@ -83,7 +84,7 @@ export function buildDataset7Tables(bundle: Dataset7Bundle, scope: string) {
   const ensureRt = (code: string) => {
     const c = code || 'theory';
     if (!rtMap.has(c)) {
-      rtMap.set(c, { id: stableId(scope, 'rt', c), code: c, name: c, isLab: c.startsWith('lab') });
+      rtMap.set(c, { id: stableId(scope, 'rt', c), code: c, name: roomTypeLabelTh(c), isLab: c.startsWith('lab') });
     }
     return rtMap.get(c)!.id;
   };
@@ -126,10 +127,11 @@ export function buildDataset7Tables(bundle: Dataset7Bundle, scope: string) {
     yearNo: g.yearNo ?? 1,
     programType: 'ปกติ',
     studentCount: g.studentCount,
-    lunchPeriod: g.lunchPeriod ?? (g.level === 'ปวช.' ? 4 : 5),
+    lunchPeriod: g.lunchPeriod ?? SCHOOL_LUNCH_PERIOD,
     allowedDays: g.allowedDays ?? [1, 2, 3, 4, 5],
     allowedShift: 'day',
     unavailableSlots: g.unavailableSlots.length > 0 ? g.unavailableSlots : null,
+    advisorStaffId: g.advisorCode ? (staffByCode.get(g.advisorCode) ?? null) : null,
   }));
   const groupByCode = new Map(groupRows.map((g) => [g.groupCode, g.id]));
 
@@ -194,6 +196,53 @@ export function buildDataset7Tables(bundle: Dataset7Bundle, scope: string) {
     });
   }
 
+  // Every group with an advisor (ครูที่ปรึกษา) gets a weekly homeroom taught by that advisor,
+  // unless register.csv already opens one for it.
+  const groupsWithHomeroom = new Set(
+    offeringRows
+      .filter((o) => isHomeroomSubject(subjectRows.find((s) => s.id === o.subjectId)))
+      .flatMap((o) => ogRows.filter((og) => og.offeringId === o.id).map((og) => og.groupId)),
+  );
+  let homeroomSubject = subjectRows.find((s) => isHomeroomSubject(s));
+  for (const g of groupRows) {
+    if (!g.advisorStaffId || groupsWithHomeroom.has(g.id)) continue;
+    if (!homeroomSubject) {
+      homeroomSubject = {
+        id: stableId(scope, 'subj', HOMEROOM_SUBJECT_CODE),
+        subjectCode: HOMEROOM_SUBJECT_CODE,
+        curriculumYear: 2567,
+        subjectName: HOMEROOM_SUBJECT_NAME,
+        theoryHours: 0,
+        practiceHours: 1,
+        credits: 0,
+        category: 'activity',
+        requiredRoomTypeId: null,
+        defaultSplit: [1],
+        mustBeConsecutive: false,
+        timePreference: 'any',
+      };
+      subjectRows.push(homeroomSubject);
+    }
+    const offId = stableId(scope, 'off', HOMEROOM_SUBJECT_CODE, g.groupCode);
+    offeringRows.push({
+      id: offId,
+      termId: termRow.id,
+      subjectId: homeroomSubject.id,
+      offeringType: 'activity',
+      periodsPerWeek: 1,
+      splitPattern: [1],
+      roomTypeId: null,
+      sectionNo: null,
+      maxStudents: g.studentCount,
+    });
+    ogRows.push({ offeringId: offId, groupId: g.id });
+    otRows.push({ offeringId: offId, staffId: g.advisorStaffId, subgroupCode: null, role: 'main' });
+    const k = `${g.advisorStaffId}|${homeroomSubject.id}`;
+    if (!eligSet.has(k)) {
+      eligSet.add(k);
+      eligRows.push({ staffId: g.advisorStaffId, subjectId: homeroomSubject.id, groupId: null });
+    }
+  }
 
   const timeslotIds: TimeslotIdMap = {};
   for (const ts of bundle.timeslots) if (ts.slotId) timeslotIds[`${ts.day}-${ts.period}`] = ts.slotId;

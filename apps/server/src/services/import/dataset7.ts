@@ -532,6 +532,7 @@ function parseStudentGroups(
       lunchPeriod,
       allowedDays,
       unavailableSlots,
+      advisorCode: r.text('advisorCode'),
     });
   }
   return rows;

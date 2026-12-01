@@ -1,0 +1,1 @@
+ALTER TABLE `student_groups` ADD `advisor_staff_id` varchar(36);

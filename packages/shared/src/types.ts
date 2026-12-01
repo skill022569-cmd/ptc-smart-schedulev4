@@ -23,7 +23,8 @@ export type RoomTypeCode =
   | 'lab_network'
   | 'lab_ai'
   | 'lab_graphic'
-  | 'activity_yard';
+  | 'activity_yard'
+  | 'dome';
 export type StaffType = 'teacher' | 'guest_lecturer' | 'staff';
 export type AccountRole = 'admin' | 'scheduler' | 'teacher' | 'student' | 'viewer';
 export type EducationLevel = 'ปวช.' | 'ปวส.';
@@ -91,6 +92,8 @@ export const HARD_CONSTRAINT_NAMES = {
   H19: 'ELIGIBLE_TEACHER',
   H20: 'HOURS_COMPLETE',
   H21: 'GROUP_AVAILABILITY',
+  H22: 'HOMEROOM_REQUIRED',
+  H23: 'HOMEROOM_ADVISOR',
 } as const;
 
 export const SOFT_CONSTRAINT_NAMES = {
@@ -235,6 +238,8 @@ export interface StudentGroup {
   allowedDays: number[];
   allowedShift: AllowedShift | null;
   unavailableSlots: SlotRef[] | null;
+  /** ครูที่ปรึกษา: the only teacher allowed to teach this group's homeroom (H23). */
+  advisorStaffId: string | null;
 }
 
 export interface Subgroup {
@@ -601,6 +606,8 @@ export interface StudentGroupCsvRow extends CsvRowMeta {
   lunchPeriod: number | null;
   allowedDays: number[] | null;
   unavailableSlots: SlotRef[];
+  /** Teacher code of the group's advisor (ครูที่ปรึกษา). */
+  advisorCode: string | null;
 }
 
 /** `register.csv` — 1 row = 1 offering (several groups = combined class). */
