@@ -101,7 +101,7 @@ const VIEW_AS: AccountRole[] = ['admin', 'scheduler', 'teacher', 'student'];
 
 export function App() {
   const [activeTab, setActiveTab] = useState<string>('dashboard');
-  const [profile, setProfile] = useState<string>('competition');
+  const profile = 'competition';
   const [role, setRole] = useState<AccountRole>(() => getDemoRole());
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [statusVersion, setStatusVersion] = useState(0);
@@ -266,7 +266,7 @@ export function App() {
       case 'import':
         return <ImportPage key={scopeKey} onCommitted={onMutated} />;
       case 'runs':
-        return <RunCenterPage key={scopeKey} profile={profile} onProfileChange={setProfile} onCompleted={onMutated} />;
+        return <RunCenterPage key={scopeKey} profile={profile} onCompleted={onMutated} />;
       case 'views':
         return <TimetableViewsPage key={scopeKey} profile={profile} />;
       case 'issues':

@@ -16,7 +16,6 @@ import type {
   ScenarioCatalogItem,
   ScheduleWorkspacePayload,
   SchedulingAlgorithm,
-  SchedulingRun,
 } from '../types/ui';
 
 const TOKEN_KEY = 'ptc_v4_token';
@@ -382,7 +381,6 @@ export const api = {
     getCachedValue<DashboardData>(`/api/dashboard?profile=${encodeURIComponent(profile)}`),
   getCachedScheduleLatest: (profile = 'competition') =>
     getCachedValue<ScheduleWorkspacePayload>(`/api/schedule/latest?profile=${encodeURIComponent(profile)}`),
-  getCachedRuns: () => getCachedValue<{ runs: SchedulingRun[]; profiles: string[] }>('/api/runs'),
   getCachedScenarios: () =>
     getCachedValue<{ scenarios: ScenarioCatalogItem[]; currentCounts: Record<string, number> }>('/api/scenarios'),
   getCachedChallengeRules: () => getCachedValue<{ rules: ChallengeRule[] }>('/api/challenge/rules'),
@@ -424,9 +422,6 @@ export const api = {
         break;
       case 'scenarios':
         void api.scenarios().catch(() => undefined);
-        break;
-      case 'runs':
-        void api.runs().catch(() => undefined);
         break;
       case 'quality':
       case 'workspace':
@@ -481,7 +476,6 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ files, mapping, force }),
     }),
-  runs: (force = false) => cachedGet<{ runs: SchedulingRun[]; profiles: string[] }>('/api/runs', { force }),
   runSolver: (body: {
     algorithm: SchedulingAlgorithm;
     profileName: string;

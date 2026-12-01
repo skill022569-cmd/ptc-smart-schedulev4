@@ -1,56 +1,23 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Bot, Play } from 'lucide-react';
 import { api } from '../lib/api';
-import type { RunResponse, SchedulingAlgorithm, SchedulingRun } from '../types/ui';
+import type { RunResponse, SchedulingAlgorithm } from '../types/ui';
 
-export function RunCenterPage({
-  profile,
-  onProfileChange,
-  onCompleted,
-}: {
-  profile: string;
-  onProfileChange: (p: string) => void;
-  onCompleted: () => void;
-}) {
-  const cachedRuns = api.getCachedRuns();
+/** Fixed seed and rounds: the same data always gives the same timetable (requirement 1.4). */
+const SEED = 2026;
+const ITERATIONS = 12;
+
+export function RunCenterPage({ profile, onCompleted }: { profile: string; onCompleted: () => void }) {
   const [algorithm, setAlgorithm] = useState<SchedulingAlgorithm>('csp_ga');
-  const [seed, setSeed] = useState(2026);
-  const [maxIterations, setMaxIterations] = useState(12);
-  const [runs, setRuns] = useState<SchedulingRun[]>(() => cachedRuns?.runs ?? []);
-  const [profiles, setProfiles] = useState<string[]>(
-    () => cachedRuns?.profiles ?? ['competition', 'default', 'teacher_first', 'room_first'],
-  );
   const [latest, setLatest] = useState<RunResponse | null>(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState('');
-
-  const loadRuns = async (force = false) => {
-    try {
-      const res = await api.runs(force);
-      setRuns(res.runs);
-      if (res.profiles.length > 0) setProfiles(res.profiles);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  };
-
-  useEffect(() => {
-    void loadRuns();
-  }, []);
 
   const handleRun = async () => {
     setRunning(true);
     setError('');
     try {
-      const res = await api.runSolver({
-        algorithm,
-        profileName: profile,
-        seed,
-        maxIterations,
-        timeLimitSec: 45,
-      });
-      setLatest(res);
-      await loadRuns(true);
+      setLatest(await api.runSolver({ algorithm, profileName: profile, seed: SEED, maxIterations: ITERATIONS, timeLimitSec: 45 }));
       onCompleted();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -63,11 +30,11 @@ export function RunCenterPage({
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-slate-900">จัดตารางอัตโนมัติด้วย AI</h1>
-        <p className="text-sm text-slate-500">รัน 4 Agent (Planner → Solver → Validator → Repair) พร้อม Seed คงที่ (ข้อกำหนด 1.4)</p>
+        <p className="text-sm text-slate-500">รัน 4 Agent (Planner → Solver → Validator → Repair) · ข้อมูลเดิมได้ผลเหมือนเดิมทุกครั้ง</p>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-white p-5 sm:grid-cols-2 lg:grid-cols-5">
-        <label className="block text-sm">
+      <div className="flex flex-wrap items-end gap-4 rounded-xl border border-slate-200 bg-white p-5">
+        <label className="block min-w-60 flex-1 text-sm">
           <span className="font-medium text-slate-700">อัลกอริทึม</span>
           <select value={algorithm} onChange={(e) => setAlgorithm(e.target.value as SchedulingAlgorithm)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2">
             <option value="csp_ga">CSP + GA (แนะนำ)</option>
@@ -75,35 +42,13 @@ export function RunCenterPage({
             <option value="greedy">Greedy (Baseline)</option>
           </select>
         </label>
-
-        <label className="block text-sm">
-          <span className="font-medium text-slate-700">โปรไฟล์เงื่อนไข</span>
-          <select value={profile} onChange={(e) => onProfileChange(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2">
-            {profiles.map((p) => (
-              <option key={p} value={p}>{p}</option>
-            ))}
-          </select>
-        </label>
-
-        <label className="block text-sm">
-          <span className="font-medium text-slate-700">Seed (เลขสุ่มคงที่)</span>
-          <input type="number" value={seed} onChange={(e) => setSeed(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
-        </label>
-
-        <label className="block text-sm">
-          <span className="font-medium text-slate-700">จำนวนรอบ (Iterations)</span>
-          <input type="number" min={2} max={50} value={maxIterations} onChange={(e) => setMaxIterations(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
-        </label>
-
-        <div className="flex items-end">
-          <button
-            disabled={running}
-            onClick={() => void handleRun()}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
-          >
-            <Play className="h-4 w-4" /> {running ? 'กำลังประมวลผล...' : 'เริ่มจัดตาราง'}
-          </button>
-        </div>
+        <button
+          disabled={running}
+          onClick={() => void handleRun()}
+          className="inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+        >
+          <Play className="h-4 w-4" /> {running ? 'กำลังประมวลผล...' : 'เริ่มจัดตาราง'}
+        </button>
       </div>
 
       {error && <div className="anim-alert rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
@@ -128,36 +73,6 @@ export function RunCenterPage({
           </div>
         </div>
       )}
-
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-        <div className="border-b border-slate-200 px-4 py-3 font-semibold text-slate-800">ประวัติการรันในฐานข้อมูล TiDB</div>
-        <table className="w-full text-left text-sm">
-          <thead className="bg-slate-50 text-xs text-slate-500">
-            <tr>
-              <th className="px-4 py-2.5">Algorithm</th>
-              <th className="px-4 py-2.5">Profile</th>
-              <th className="px-4 py-2.5">Seed</th>
-              <th className="px-4 py-2.5">Hard</th>
-              <th className="px-4 py-2.5">Fitness</th>
-              <th className="px-4 py-2.5">Unplaced</th>
-              <th className="px-4 py-2.5">เวลา (ms)</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {runs.map((r) => (
-              <tr key={r.id}>
-                <td className="px-4 py-2.5 font-mono font-semibold">{r.algorithm}</td>
-                <td className="px-4 py-2.5">{r.profileName}</td>
-                <td className="px-4 py-2.5 font-mono">{r.seed}</td>
-                <td className="px-4 py-2.5 font-semibold">{r.hardViolations ?? '-'}</td>
-                <td className="px-4 py-2.5 font-semibold text-indigo-700">{r.fitness ?? '-'}</td>
-                <td className="px-4 py-2.5">{r.unplacedCount ?? 0}</td>
-                <td className="px-4 py-2.5">{r.durationMs ?? '-'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
     </div>
   );
 }
