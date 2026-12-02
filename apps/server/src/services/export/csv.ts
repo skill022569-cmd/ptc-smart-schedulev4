@@ -25,6 +25,8 @@ export function exportCompetitionOutputCsv(ctx: ScheduleEvaluationContext, times
   for (const it of ctx.itemTeachers) if (!teacherOf.has(it.itemId)) teacherOf.set(it.itemId, it.staffId);
   // No timeslot_id from the import (e.g. built-in scenarios): number slots day-major like the sample file.
   const perDay = ctx.timeSlots.reduce((m, s) => Math.max(m, s.period), 0);
+  // Periods added after the import (e.g. evening periods) get numbers above every imported id, so they never collide.
+  const base = Math.max(0, ...Object.values(timeslotIds).map(Number).filter(Number.isFinite));
 
   const rows: (string | number)[][] = [];
   for (const item of ctx.items) {
@@ -36,7 +38,7 @@ export function exportCompetitionOutputCsv(ctx: ScheduleEvaluationContext, times
       for (let p = item.startPeriod; p < item.startPeriod + item.duration; p++) {
         rows.push([
           groupCode.get(gid) ?? gid,
-          timeslotIds[`${item.dayOfWeek}-${p}`] ?? (item.dayOfWeek - 1) * perDay + p,
+          timeslotIds[`${item.dayOfWeek}-${p}`] ?? base + (item.dayOfWeek - 1) * perDay + p,
           DAY_CODES[item.dayOfWeek] ?? item.dayOfWeek,
           p,
           subjectOf.get(item.offeringId) ?? '',

@@ -29,7 +29,7 @@ Monorepo using `pnpm` workspaces:
 
 ### 1. Calendar & Time
 1. `terms`: `id` PK VARCHAR(36), `academic_year` INT NOT NULL, `semester` TINYINT NOT NULL (1,2,3), `start_date` DATE NOT NULL, `end_date` DATE NOT NULL, `UNIQUE uq_term(academic_year, semester)`
-2. `time_slots`: `id` PK VARCHAR(36), `term_id` FK->terms, `period` INT NOT NULL (1-12), `start_time` TIME NOT NULL, `end_time` TIME NOT NULL, `shift` ENUM('day','evening') NOT NULL (1-9 day, 10-12 evening), `open_days` JSON NOT NULL (`[1,2,3,4,5]` or `[1..7]`), `UNIQUE uq_slot(term_id, period)`
+2. `time_slots`: `id` PK VARCHAR(36), `term_id` FK->terms, `period` INT NOT NULL (1-13; 13 = 20:00–21:00, the college teaches until 21:00), `start_time` TIME NOT NULL, `end_time` TIME NOT NULL, `shift` ENUM('day','evening') NOT NULL (1-9 day, 10-12 evening), `open_days` JSON NOT NULL (`[1,2,3,4,5]` or `[1..7]`), `UNIQUE uq_slot(term_id, period)`
 
 ### 2. Places
 3. `departments`: `id` PK, `code` VARCHAR(20) UNIQUE, `name` VARCHAR(100) NOT NULL

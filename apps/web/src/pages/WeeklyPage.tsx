@@ -1297,6 +1297,7 @@ export function WeeklyPage({
                 <select value={actForm.duration} onChange={(e) => setActForm({ ...actForm, duration: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-2">
                   {periods
                     .filter((t) => t.period >= Number(actForm.start))
+                    .slice(0, 4) // an activity takes at most 4 periods
                     .map((t, i) => (
                       <option key={t.period} value={i + 1}>
                         {i + 1} คาบ

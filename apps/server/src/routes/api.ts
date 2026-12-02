@@ -46,6 +46,7 @@ import {
   subgroups,
   subjects,
   teacherSubjectEligibility,
+  timeSlots,
 } from '../db/schema';
 import { seedScenarioIntoDb, type SeedScenarioCode } from '../db/seed';
 import {
@@ -65,7 +66,7 @@ import { exportCompetitionOutputCsv, exportTimetableCsv } from '../services/expo
 import { exportTimetableExcel } from '../services/export/excel';
 import { exportTimetablePdf } from '../services/export/pdf';
 import type { ExportViewMode } from '../services/export/shared';
-import { DEFAULT_COLUMN_MAPPING, parseDataset7, validateDataset7 } from '../services/import';
+import { DEFAULT_COLUMN_MAPPING, MAX_PERIOD, parseDataset7, periodsAfter, validateDataset7 } from '../services/import';
 import { dataset7ToXlsx, xlsxSheetToCsv, xlsxToDataset7 } from '../services/import/excel';
 import { saveScheduleVersionAtomic, updateScheduleItemsAtomic } from '../services/occupancy.service';
 import { getItemHistory, getStaffProfile, listStaffCardProfiles, saveStaffPhoto, saveStaffProfile } from '../services/staff-profile.service';
@@ -178,7 +179,7 @@ const LoginSchema = z.object({
 
 const MoveItemSchema = z.object({
   dayOfWeek: z.number().int().min(1).max(7).nullable().optional(),
-  startPeriod: z.number().int().min(1).max(12).nullable().optional(),
+  startPeriod: z.number().int().min(1).max(MAX_PERIOD).nullable().optional(),
   roomId: z.string().nullable().optional(),
   isLocked: z.boolean().optional(),
   status: z.enum(['scheduled', 'unplaced_tray']).optional(),
@@ -311,7 +312,7 @@ export function createApiRouter(): Router {
   const managers = requireRole('admin', 'scheduler');
   router.get(['/import/templates', '/import/current', '/import/backup'], adminOnly);
   router.post(
-    ['/runs', '/benchmark', '/scenarios/:code/load', '/import/preview', '/import/commit', '/import/excel/export', '/import/excel/import', '/versions/:id/publish', '/challenge/rules', '/challenge/evaluate', '/challenge/apply'],
+    ['/runs', '/benchmark', '/scenarios/:code/load', '/import/preview', '/import/commit', '/timeslots/extend', '/import/excel/export', '/import/excel/import', '/versions/:id/publish', '/challenge/rules', '/challenge/evaluate', '/challenge/apply'],
     adminOnly,
   );
   router.delete('/challenge/rules/:id', adminOnly);
@@ -558,6 +559,27 @@ export function createApiRouter(): Router {
     const bundle = parseDataset7(files, mapping);
     const validation = validateDataset7(bundle);
     res.json({ validation, defaultMapping: DEFAULT_COLUMN_MAPPING });
+  });
+
+  /** Add one-hour periods after the last one up to MAX_PERIOD (open on the same days), keeping every other row. */
+  router.post('/timeslots/extend', async (req: Request, res: Response) => {
+    const rows = await db.select().from(timeSlots);
+    const last = rows.reduce<(typeof rows)[number] | null>((a, r) => (!a || r.period > a.period ? r : a), null);
+    if (!last) {
+      res.status(400).json({ error: 'ยังไม่มีคาบเรียนในระบบ' });
+      return;
+    }
+    const added = periodsAfter({ period: last.period, endTime: String(last.endTime) }).map((p) => ({
+      ...p,
+      id: crypto.randomUUID(),
+      termId: last.termId,
+      shift: 'day' as const, // every group may be scheduled until the last period
+      openDays: last.openDays,
+    }));
+    if (added.length) await db.insert(timeSlots).values(added);
+    invalidateWorkspaceCache();
+    await logActivity(req, 'extend_periods', { added: added.map((a) => a.period), max: MAX_PERIOD });
+    res.json({ ok: true, added: added.map(({ period, startTime, endTime }) => ({ period, startTime, endTime })) });
   });
 
   router.post('/import/commit', async (req: Request, res: Response) => {

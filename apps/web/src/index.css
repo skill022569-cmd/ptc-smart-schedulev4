@@ -26,7 +26,7 @@
   --color-slate-100: #e9e8e5;
   --color-slate-200: #dad8d4;
   --color-slate-300: #c3c0bb;
-  --color-slate-400: #918d87;
+  --color-slate-400: #85817b;
   --color-slate-500: #6d6964;
   --color-slate-600: #54504c;
   --color-slate-700: #3d3a37;
@@ -180,6 +180,8 @@
     background-size: 160% 70%, 150% 60%, 100% 100%;
     background-repeat: no-repeat;
     animation: board-flow 14s ease-in-out infinite;
+    /* Keeps lettering crisp where a glow passes behind it. */
+    text-shadow: 0 1px 2px rgb(0 0 0 / 0.45);
   }
   .lamp { animation: lamp 2.4s ease-in-out infinite; }
   .seg-lit {
@@ -247,9 +249,9 @@ html.dark .app-surface {
   --color-slate-100: #1b1819;
   --color-slate-200: #2c2728;
   --color-slate-300: #3d3638;
-  --color-slate-400: #736b6d;
-  --color-slate-500: #948c8e;
-  --color-slate-600: #b0a9aa;
+  --color-slate-400: #8a8284;
+  --color-slate-500: #a8a0a2;
+  --color-slate-600: #bdb6b7;
   --color-slate-700: #ccc6c7;
   --color-slate-800: #e1dcdc;
   --color-slate-900: #f1eeee;

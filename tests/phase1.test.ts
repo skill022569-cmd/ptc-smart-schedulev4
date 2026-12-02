@@ -469,7 +469,7 @@ describe('parseDataset7', () => {
       category: 'core',
     });
     expect(bundle.subjects[1]).toMatchObject({ theoryHours: 1, practiceHours: 0, credits: 1, requiredRoomType: null, category: 'general' });
-    expect(bundle.teachers[0]!.unavailableSlots.filter((s) => s.day === 7)).toHaveLength(12);
+    expect(bundle.teachers[0]!.unavailableSlots.filter((s) => s.day === 7)).toHaveLength(13);
     expect(bundle.rooms.map((r) => r.roomType)).toEqual(['theory', 'lab_com']);
     expect(validateDataset7(bundle).valid).toBe(true);
   });

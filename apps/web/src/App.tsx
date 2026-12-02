@@ -334,10 +334,10 @@ export function App() {
         onClick={() => navigate(item.id)}
         aria-current={active ? 'page' : undefined}
         className={`flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm transition-colors duration-150 ${
-          active ? 'bg-white/10 font-semibold text-gold-300' : 'text-white/75 hover:bg-white/5 hover:text-white'
+          active ? 'bg-white/10 font-semibold text-gold-300' : 'font-medium text-white/90 hover:bg-white/5 hover:text-white'
         }`}
       >
-        <span className={active ? 'text-gold-400' : 'text-white/45'}>{item.icon}</span>
+        <span className={active ? 'text-gold-400' : 'text-white/70'}>{item.icon}</span>
         <span className="truncate">{item.id === 'weekly' && effectiveRole === 'student' ? 'ตารางเรียน' : item.label}</span>
         {item.id === (isManager ? 'approvals' : 'weekly') && pending > 0 ? (
           <span className="ml-auto rounded-sm bg-gold-500 px-1.5 font-board text-[11px] font-bold text-board-900 tabular-nums" aria-label={`${pending} คำขอรอดำเนินการ`}>
@@ -366,8 +366,8 @@ export function App() {
     <div key={section.title} className={section.en ? 'mt-5' : section.title ? 'mt-5 border-t border-white/10 pt-3' : ''}>
       {section.en && (
         <div className="mb-1 flex items-baseline gap-2 px-3 font-board">
-          <span className="text-[11px] font-semibold tracking-[0.14em] text-white/60 uppercase">{section.en}</span>
-          <span className="text-[11px] text-white/55">{section.title}</span>
+          <span className="text-[11px] font-semibold tracking-[0.14em] text-white/80 uppercase">{section.en}</span>
+          <span className="text-[11px] text-white/75">{section.title}</span>
         </div>
       )}
       <div className="space-y-px">{section.items.map(navButton)}</div>
@@ -387,18 +387,18 @@ export function App() {
       <img src="/college-logo.png" alt="ตราวิทยาลัยการอาชีพโพนทอง" width={44} height={44} className="h-11 w-11 shrink-0 rounded-full bg-white ring-2 ring-gold-500/80" />
       <div className="min-w-0 font-board leading-snug">
         <div className="text-[13px] font-semibold text-white">ระบบจัดตารางเรียนอัตโนมัติด้วยปัญญาประดิษฐ์</div>
-        <div className="mt-0.5 text-[11px] text-white/60">วิทยาลัยการอาชีพโพนทอง</div>
+        <div className="mt-0.5 text-[11px] text-white/80">วิทยาลัยการอาชีพโพนทอง</div>
       </div>
     </div>
   );
   const railFooter = (
-    <div className="border-t border-white/10 px-4 py-3 text-xs text-white/55">
+    <div className="border-t border-white/10 px-4 py-3 text-xs text-white/75">
       <div className="flex items-center gap-2" title={dbStatus}>
         <span className={`h-2 w-2 shrink-0 rounded-full ${health?.ok ? 'bg-emerald-400' : healthError ? 'bg-rose-400' : 'animate-pulse bg-gold-400'}`} aria-hidden="true" />
         <span className="truncate">{health?.ok ? 'ระบบพร้อมใช้งาน' : healthError ? 'ระบบขัดข้อง' : 'กำลังตรวจสอบ...'}</span>
-        {health?.ok && <span className="ml-auto font-board tabular-nums text-white/55">{health.tableCount} ตาราง</span>}
+        {health?.ok && <span className="ml-auto font-board tabular-nums text-white/75">{health.tableCount} ตาราง</span>}
       </div>
-      <div className="mt-1.5 truncate text-[11px] text-white/55">
+      <div className="mt-1.5 truncate text-[11px] text-white/75">
         {user?.username} · {ROLE_LABELS[isAdminAccount ? 'admin' : effectiveRole]}
         {isAdminAccount && effectiveRole !== 'admin' && ` (ดูในมุมมอง${ROLE_LABELS[effectiveRole]})`}
       </div>
@@ -420,7 +420,7 @@ export function App() {
           <aside className="anim-drawer relative z-10 flex w-72 max-w-[85vw] flex-col board-flow shadow-xl">
             <div className="flex items-start justify-between gap-2 border-b border-white/10 px-4 py-4">
               {brand}
-              <button type="button" onClick={() => setMobileMenuOpen(false)} className="rounded-md p-1 text-white/70 hover:bg-white/10" aria-label="ปิดเมนู">
+              <button type="button" onClick={() => setMobileMenuOpen(false)} className="rounded-md p-1 text-white/85 hover:bg-white/10" aria-label="ปิดเมนู">
                 <X className="h-5 w-5" />
               </button>
             </div>
@@ -447,7 +447,7 @@ export function App() {
                       aria-current={here ? 'step' : undefined}
                       className={`rounded px-2 py-1 ${here ? 'bg-board-800 font-semibold text-gold-400 dark:ring-1 dark:ring-white/15' : 'text-slate-500'}`}
                     >
-                      <span className="tracking-[0.12em] uppercase">{s.en}</span> <span className={`hidden sm:inline ${here ? 'text-white/80' : ''}`}>{s.title}</span>
+                      <span className="tracking-[0.12em] uppercase">{s.en}</span> <span className={`hidden sm:inline ${here ? 'text-white/90' : ''}`}>{s.title}</span>
                     </span>
                   </li>
                 );

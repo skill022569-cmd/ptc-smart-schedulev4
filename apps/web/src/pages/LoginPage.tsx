@@ -101,23 +101,23 @@ export function LoginPage({ onLoggedIn }: { onLoggedIn: (token: string) => void 
         <div className="anim-page flex items-center gap-4">
           <img src="/college-logo.png" alt="ตราวิทยาลัยการอาชีพโพนทอง" width={64} height={64} className="h-16 w-16 rounded-full bg-white ring-2 ring-gold-500/80" />
           <div className="font-board leading-tight">
-            <div className="text-sm text-white/70">วิทยาลัยการอาชีพโพนทอง</div>
+            <div className="text-sm text-white/85">วิทยาลัยการอาชีพโพนทอง</div>
             <div className="text-lg font-semibold">PTC Smart Schedule</div>
           </div>
         </div>
         <div className="anim-page max-w-lg">
           <h1 className="text-3xl leading-snug font-bold lg:text-4xl">ระบบจัดตารางเรียนอัตโนมัติด้วยปัญญาประดิษฐ์</h1>
-          <p className="mt-3 text-white/70">ดูตารางเรียน ตารางสอน ขอย้ายคาบ แจ้งลา และอนุมัติคำขอ ได้ในที่เดียว</p>
+          <p className="mt-3 text-white/85">ดูตารางเรียน ตารางสอน ขอย้ายคาบ แจ้งลา และอนุมัติคำขอ ได้ในที่เดียว</p>
           <table className="mt-8 hidden w-full font-board text-sm lg:table" aria-label="สิ่งที่แต่ละบทบาททำได้">
             <thead>
-              <tr className="text-left text-xs text-white/60">
+              <tr className="text-left text-xs text-white/80">
                 <th className="pb-2 font-medium">ผู้ใช้</th>
                 <th className="pb-2 font-medium">ใช้ระบบเพื่อ</th>
               </tr>
             </thead>
             <tbody>
               {TABS.map(({ id, label }) => (
-                <tr key={id} className={`border-t border-white/10 transition-colors ${tab === id ? 'text-gold-300' : 'text-white/70'}`}>
+                <tr key={id} className={`border-t border-white/10 transition-colors ${tab === id ? 'text-gold-300' : 'text-white/85'}`}>
                   <td className="py-2.5 pr-4 font-semibold whitespace-nowrap">
                     <span className={`mr-2 inline-block h-1.5 w-1.5 rounded-full align-middle ${tab === id ? 'lamp bg-gold-400' : 'bg-white/20'}`} aria-hidden="true" />
                     {label}
@@ -128,7 +128,7 @@ export function LoginPage({ onLoggedIn }: { onLoggedIn: (token: string) => void 
             </tbody>
           </table>
         </div>
-        <p className="text-xs text-white/65">ข้อมูลส่วนบุคคลได้รับการคุ้มครองตาม พ.ร.บ.คุ้มครองข้อมูลส่วนบุคคล พ.ศ. 2562</p>
+        <p className="text-xs text-white/85">ข้อมูลส่วนบุคคลได้รับการคุ้มครองตาม พ.ร.บ.คุ้มครองข้อมูลส่วนบุคคล พ.ศ. 2562</p>
       </section>
 
       <main className="flex flex-1 items-center justify-center p-4 sm:p-8">

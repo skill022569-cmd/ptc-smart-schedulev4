@@ -10,7 +10,7 @@ const ITERATIONS = 12;
 const FILE_KEYS = ['timeslot', 'student_group', 'register', 'subject', 'teacher', 'teach', 'room'] as const;
 /** What each of the 7 files holds, in Thai (the file name stays for people preparing the CSV). */
 const FILE_TH: Record<string, { name: string; detail: string }> = {
-  timeslot: { name: 'คาบเรียนและเวลา', detail: 'คาบที่ 1–12 เวลาเริ่ม–เลิก วันที่เปิดสอน' },
+  timeslot: { name: 'คาบเรียนและเวลา', detail: 'คาบที่ 1–13 เวลาเริ่ม–เลิก วันที่เปิดสอน' },
   student_group: { name: 'กลุ่มเรียน', detail: 'ห้องเรียน/ชั้นปี จำนวนนักเรียน คาบพักกลางวัน' },
   register: { name: 'การลงทะเบียนเรียน', detail: 'กลุ่มเรียนไหนเรียนวิชาอะไร' },
   subject: { name: 'รายวิชา', detail: 'ชั่วโมงทฤษฎี/ปฏิบัติ หน่วยกิต ห้องที่ต้องใช้' },

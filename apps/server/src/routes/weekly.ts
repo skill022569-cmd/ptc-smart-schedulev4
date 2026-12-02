@@ -21,6 +21,7 @@ import {
   type ScheduleException,
 } from '@ptc/shared';
 import { db, pool } from '../db/client';
+import { MAX_PERIOD } from '../services/import';
 import { rooms as roomsTable, scheduleExceptions } from '../db/schema';
 import { updateScheduleItemsAtomic } from '../services/occupancy.service';
 import { invalidateWorkspaceCache, loadContextFromDb } from '../services/schedule-loader.service';
@@ -255,7 +256,7 @@ export function registerWeeklyRoutes(router: Router, strParam: (v: string | stri
       .object({
         itemId: z.string().min(1),
         date: ISO,
-        to: z.object({ date: ISO, period: z.number().int().min(1).max(12) }).nullable(),
+        to: z.object({ date: ISO, period: z.number().int().min(1).max(MAX_PERIOD) }).nullable(),
         roomId: z.string().min(1).nullable().optional(),
         /** Delete this one class for this week (struck through, nothing owed). */
         remove: z.boolean().optional(),
@@ -344,7 +345,7 @@ export function registerWeeklyRoutes(router: Router, strParam: (v: string | stri
   // Requests: every timetable change a teacher wants (move / makeup / cancel / swap this week, or a
   // permanent move) waits for an admin or scheduler. Checked now so nobody approves something impossible,
   // and checked again on approval because the timetable may have changed meanwhile.
-  const To = z.object({ date: ISO, period: z.number().int().min(1).max(12) });
+  const To = z.object({ date: ISO, period: z.number().int().min(1).max(MAX_PERIOD) });
   const RequestBody = z
     .discriminatedUnion('kind', [
       z.object({ kind: z.literal('move_week'), itemId: z.string().min(1), date: ISO, to: To, roomId: z.string().min(1).nullable().optional() }),
@@ -355,7 +356,7 @@ export function registerWeeklyRoutes(router: Router, strParam: (v: string | stri
         kind: z.literal('move_permanent'),
         itemId: z.string().min(1),
         day: z.number().int().min(1).max(7),
-        period: z.number().int().min(1).max(12),
+        period: z.number().int().min(1).max(MAX_PERIOD),
         roomId: z.string().min(1).nullable().optional(),
       }),
       // Taking a subject out of the timetable: only an admin approves it.
@@ -452,8 +453,8 @@ export function registerWeeklyRoutes(router: Router, strParam: (v: string | stri
       .object({
         name: z.string().trim().min(2, 'กรอกชื่อกิจกรรม').max(150),
         date: ISO,
-        startPeriod: z.number().int().min(1).max(12),
-        duration: z.number().int().min(1).max(12),
+        startPeriod: z.number().int().min(1).max(MAX_PERIOD),
+        duration: z.number().int().min(1).max(4),
         groupIds: z.array(z.string().min(1)).max(500).default([]),
         roomId: z.string().min(1).nullable().optional(),
         note: z.string().trim().max(300).optional(),

@@ -38,8 +38,17 @@ import {
   resolveColumns,
 } from './mapping';
 
-/** Highest period number accepted anywhere (CLAUDE.md: periods 1–12). */
-export const MAX_PERIOD = 12;
+/** Highest period number accepted anywhere: 13 = 20:00–21:00 when period 1 starts at 08:00 (the college teaches until 21:00). */
+export const MAX_PERIOD = 13;
+
+/** One-hour periods after the last one, up to MAX_PERIOD (times as HH:MM:SS). */
+export function periodsAfter(last: { period: number; endTime: string }): Array<{ period: number; startTime: string; endTime: string }> {
+  const [h, m] = last.endTime.split(':').map(Number);
+  const hm = (mins: number) => `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}:00`;
+  const out = [];
+  for (let p = last.period + 1, t = h * 60 + m; p <= MAX_PERIOD && t + 60 <= 24 * 60; p++, t += 60) out.push({ period: p, startTime: hm(t), endTime: hm(t + 60) });
+  return out;
+}
 
 // ---------------------------------------------------------------------------
 // Low-level CSV reading

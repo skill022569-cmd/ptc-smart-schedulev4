@@ -67,7 +67,7 @@ export function DashboardPage({ profile }: { profile: string }) {
 
       <div className="anim-stagger grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         <section className="board-flow flex flex-col rounded-xl p-5 text-white sm:p-6" aria-labelledby="dash-complete">
-          <h2 id="dash-complete" className="text-sm font-medium text-white/60">
+          <h2 id="dash-complete" className="text-sm font-medium text-white/80">
             ความครบชั่วโมงรายวิชา
           </h2>
           <div className="mt-4 font-board text-7xl leading-none font-bold text-gold-400 tabular-nums figure-glow sm:text-8xl lg:mt-8 lg:text-[8.5rem]">
@@ -81,14 +81,14 @@ export function DashboardPage({ profile }: { profile: string }) {
           </div>
           <dl className="mt-auto grid grid-cols-2 gap-4 border-t border-white/10 pt-4 font-board text-sm">
             <div>
-              <dt className="text-xs text-white/60">จัดลงตารางแล้ว</dt>
+              <dt className="text-xs text-white/80">จัดลงตารางแล้ว</dt>
               <dd className="mt-0.5 tabular-nums">
                 <span className="text-lg font-semibold">{completeness?.scheduledHours ?? 0}</span>
-                <span className="text-white/50"> / {completeness?.requiredHours ?? 0} คาบ</span>
+                <span className="text-white/70"> / {completeness?.requiredHours ?? 0} คาบ</span>
               </dd>
             </div>
             <div>
-              <dt className="text-xs text-white/60">ถาดรอจัด</dt>
+              <dt className="text-xs text-white/80">ถาดรอจัด</dt>
               <dd className="mt-0.5 text-lg font-semibold tabular-nums">{data?.counts.unplacedItems ?? 0}</dd>
             </div>
           </dl>
@@ -96,7 +96,7 @@ export function DashboardPage({ profile }: { profile: string }) {
 
         <section className="board-flow rounded-xl p-5 [animation-delay:-7s] text-white sm:p-6" aria-labelledby="dash-data">
           <div className="flex items-baseline justify-between gap-3">
-            <h2 id="dash-data" className="text-sm font-medium text-white/60">
+            <h2 id="dash-data" className="text-sm font-medium text-white/80">
               ขนาดชุดข้อมูลในฐานข้อมูล TiDB ปัจจุบัน
             </h2>
           </div>
@@ -104,8 +104,8 @@ export function DashboardPage({ profile }: { profile: string }) {
             <tbody>
               {rows.map(([label, val], i) => (
                 <tr key={label} style={{ '--d': `${150 + i * 70}ms` } as React.CSSProperties} className="anim-row border-t border-white/10 first:border-t-0">
-                  <td className="w-10 py-3 text-xs text-white/50 tabular-nums">{String(i + 1).padStart(2, '0')}</td>
-                  <td className="py-3 text-base text-white/85">{label}</td>
+                  <td className="w-10 py-3 text-xs text-white/70 tabular-nums">{String(i + 1).padStart(2, '0')}</td>
+                  <td className="py-3 text-base text-white/95">{label}</td>
                   <td className="py-3 text-right text-2xl font-semibold text-gold-400 tabular-nums">
                     <CountUp value={val} />
                   </td>

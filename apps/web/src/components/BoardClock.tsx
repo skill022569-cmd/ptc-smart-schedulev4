@@ -24,7 +24,7 @@ export function BoardClock({ profile }: { profile: string }) {
   const time = now.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
   return (
     <div
-      className="flex items-center gap-3 rounded-md bg-board-800 px-3 dark:ring-1 dark:ring-white/15 py-1.5 font-board text-xs text-white/70 tabular-nums"
+      className="flex items-center gap-3 rounded-md bg-board-800 px-3 dark:ring-1 dark:ring-white/15 py-1.5 font-board text-xs text-white/85 tabular-nums"
       role="timer"
       aria-label={`${date} เวลา ${time}${period ? ` คาบที่ ${period}` : ''}`}
     >
