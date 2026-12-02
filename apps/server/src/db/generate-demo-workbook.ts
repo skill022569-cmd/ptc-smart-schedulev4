@@ -86,10 +86,13 @@ export async function buildDemoWorkbook(): Promise<{ buffer: Buffer; counts: Rec
 
 async function main(): Promise<void> {
   const { buffer, counts } = await buildDemoWorkbook();
-  const out = resolveProjectFile('demo-data', 'ptc-demo-college.xlsx');
-  await mkdir(path.dirname(out), { recursive: true });
-  await writeFile(out, buffer);
-  console.log(`✔ ${out}`, counts);
+  // demo-data/ for the repo, and the web app's public/downloads/ so the import page can link to it.
+  for (const out of [resolveProjectFile('demo-data', 'ptc-demo-college.xlsx'), resolveProjectFile('apps', 'web', 'public', 'downloads', 'ptc-demo-college.xlsx')]) {
+    await mkdir(path.dirname(out), { recursive: true });
+    await writeFile(out, buffer);
+    console.log(`✔ ${out}`);
+  }
+  console.log(counts);
 }
 
 if (process.argv[1] && /generate-demo-workbook/.test(process.argv[1])) {

@@ -126,6 +126,14 @@ export function ImportPage({ profile, onCommitted }: { profile: string; onCommit
           <p className="text-sm text-slate-500">ข้อมูล 7 ชุดที่ใช้จัดตาราง (ไฟล์ .csv หรือ Excel ไฟล์เดียว 7 ชีต) · ระบบตรวจว่าข้อมูลครบและเชื่อมกันถูกต้องก่อนบันทึก</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <a
+            href="/downloads/ptc-demo-college.xlsx"
+            download="ptc-demo-college.xlsx"
+            title="วิทยาลัยตัวอย่าง 6 แผนก 25 กลุ่มเรียน 51 ครู 34 ห้อง — ผ่าน Data Check ไม่มีคำเตือน"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-2 text-sm font-medium text-emerald-800 hover:bg-emerald-50"
+          >
+            <Download className="h-4 w-4" /> ไฟล์ Excel ตัวอย่างวิทยาลัย
+          </a>
           <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800" title="ไฟล์ .xlsx ที่มี 7 ชีต ชื่อชีตตามไฟล์ เช่น teacher, room">
             <Upload className="h-4 w-4" /> นำเข้าไฟล์ Excel
             <input
