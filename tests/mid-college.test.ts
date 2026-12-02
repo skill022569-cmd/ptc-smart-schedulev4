@@ -15,6 +15,14 @@ describe('mid-size demo college (downloadable Excel workbook)', () => {
     const r = runAgenticPipeline({ ctx, algorithm: 'csp_ga', seed: 2026, maxIterations: 12, timeLimitSec: 45, versionId: 'ver:mid' });
     expect(r.report.hardCount).toBe(0);
     expect(r.qualitySummary.scheduleCompleteness.unplacedCount).toBe(0);
+
+    // Year-1 scouts of every department: one shared slot, locked.
+    const scoutSubject = q.tables.subjects.find((s) => s.subjectCode === 'ACT-SC')!;
+    const scoutOfferings = new Set(q.tables.course_offerings.filter((o) => o.subjectId === scoutSubject.id).map((o) => o.id));
+    const scouts = r.items.filter((i) => scoutOfferings.has(i.offeringId));
+    expect(scouts).toHaveLength(q.tables.student_groups.filter((g) => g.level === 'ปวช.' && g.yearNo === 1).length);
+    expect(new Set(scouts.map((i) => `${i.dayOfWeek}:${i.startPeriod}`))).toEqual(new Set(['3:8']));
+    expect(scouts.every((i) => i.isLocked && i.status === 'scheduled' && i.roomId)).toBe(true);
   }, 120_000);
 });
 

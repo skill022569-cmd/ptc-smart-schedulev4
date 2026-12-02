@@ -11,6 +11,7 @@ import { buildScheduleTasks, taskNaturalKey } from '../tasks';
 import { SolverBoard } from '../feasibility';
 import { findBestCandidate, type SolverOutput } from '../algorithms/greedy';
 import { solveCsp } from '../algorithms/csp';
+import { isPinnedScoutItem } from '../scout';
 
 export interface RepairResult {
   output: SolverOutput;
@@ -74,9 +75,11 @@ export function runRepair(
     }
   }
 
+  // Year-1 scout periods stay where they are, whatever else has to move.
+  const scoutIds = new Set(ctx.items.filter((i) => isPinnedScoutItem(ctx, i)).map((i) => i.id));
   const lockedIds = new Set<string>();
   const repairedItems: ScheduleItem[] = ctx.items.map((item) => {
-    const keepLocked = !badIds.has(item.id);
+    const keepLocked = !badIds.has(item.id) || scoutIds.has(item.id);
     if (keepLocked) lockedIds.add(item.id);
     return { ...item, isLocked: keepLocked };
   });
@@ -105,7 +108,7 @@ export function runRepair(
   if (afterReport.hardCount > 0 || output.unplacedTasks.length > 0) {
     const freeCtx: ScheduleEvaluationContext = {
       ...ctx,
-      items: ctx.items.map((i) => ({ ...i, isLocked: false })),
+      items: ctx.items.map((i) => ({ ...i, isLocked: scoutIds.has(i.id) })),
       baselineItems: ctx.baselineItems ?? ctx.items,
       baselineItemTeachers: ctx.baselineItemTeachers ?? ctx.itemTeachers,
     };
@@ -114,7 +117,7 @@ export function runRepair(
       maxIterations: 4,
       timeLimitMs: options.timeLimitMs ?? 15_000,
       versionId,
-      lockedItemIds: new Set(),
+      lockedItemIds: scoutIds,
     });
     afterReport = evaluateSchedule(
       { ...freeCtx, items: output.items, itemTeachers: output.itemTeachers },

@@ -18,6 +18,8 @@ import {
   slotOccupancy,
 } from '../db/schema';
 import { invalidateWorkspaceCache } from './schedule-loader.service';
+import { DAY_NAMES_TH, SCOUT_SLOT } from '@ptc/shared';
+import { isPinnedScoutItem } from '../engine/scout';
 
 const ITEM_BATCH_SIZE = 100;
 const LINK_BATCH_SIZE = 250;
@@ -235,6 +237,10 @@ export async function updateScheduleItemsAtomic(params: {
   const rows = params.changes.map(({ itemId, patch }) => {
     const existing = params.ctx.items.find((i) => i.id === itemId && i.versionId === params.versionId);
     if (!existing) throw new Error(`Schedule item ${itemId} not found in version ${params.versionId}`);
+    const moves = (['dayOfWeek', 'startPeriod', 'roomId', 'status'] as const).some((k) => patch[k] !== undefined && patch[k] !== existing[k]);
+    if ((moves || patch.isLocked === false) && isPinnedScoutItem(params.ctx, existing)) {
+      throw new Error(`คาบลูกเสือของนักเรียนปี 1 ถูกล็อกไว้ที่วัน${DAY_NAMES_TH[SCOUT_SLOT.day]} คาบ ${SCOUT_SLOT.period} สำหรับทุกแผนก — ย้าย ลบ หรือปลดล็อกไม่ได้`);
+    }
     const updated: ScheduleItem = {
       ...existing,
       dayOfWeek: patch.dayOfWeek !== undefined ? patch.dayOfWeek : existing.dayOfWeek,

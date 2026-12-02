@@ -11,7 +11,8 @@ describe('Split / join a class block into whole periods', () => {
   const run = runAgenticPipeline({ ctx: base, algorithm: 'csp_ga', seed: 42, maxIterations: 8, versionId: 'v-seg' });
   const ctx = { ...base, items: run.items, itemTeachers: run.itemTeachers };
   const hours = (c: typeof ctx) => c.items.reduce((n, i) => n + i.duration, 0);
-  const block = ctx.items.find((i) => i.status === 'scheduled' && i.duration >= 3)!;
+  // A whole-group block (a subgroup block splits every track, giving twice the pieces).
+  const block = ctx.items.find((i) => i.status === 'scheduled' && i.duration >= 3 && !i.subgroupId)!;
 
   it('splits a 3+ period block into consecutive pieces in place without adding a Hard violation', () => {
     const sizes = [1, block.duration - 1];

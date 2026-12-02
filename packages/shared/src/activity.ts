@@ -18,6 +18,14 @@ export function isHomeroomSubject(s: Pick<Subject, 'subjectCode' | 'subjectName'
   return s.subjectCode === HOMEROOM_SUBJECT_CODE || /โฮมรูม|home\s*room/i.test(s.subjectName);
 }
 
+export function isScoutSubject(s: Pick<Subject, 'subjectCode' | 'subjectName'> | null | undefined): boolean {
+  if (!s) return false;
+  return s.subjectCode === SCOUT_SUBJECT_CODE || /ลูกเสือ/.test(s.subjectName);
+}
+
+/** Every year-1 group has scouts together in this one slot (Wednesday, last period 8: keeps periods 6–7 usable), locked so it never moves. */
+export const SCOUT_SLOT = { day: 3, period: 8 } as const;
+
 export const ROOM_TYPE_LABELS_TH: Record<RoomTypeCode, string> = {
   theory: 'ห้องเรียนทฤษฎี',
   lecture_hall: 'ห้องบรรยายรวม',

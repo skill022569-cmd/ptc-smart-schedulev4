@@ -33,12 +33,12 @@
       "subgroups": 4,
       "students": 1960,
       "subjects": 225,
-      "course_offerings": 666,
-      "offering_groups": 678,
-      "offering_teachers": 668,
+      "course_offerings": 642,
+      "offering_groups": 654,
+      "offering_teachers": 644,
       "elective_enrollments": 0,
       "fixed_blocks": 1,
-      "teacher_subject_eligibility": 823,
+      "teacher_subject_eligibility": 799,
       "constraint_configs": 72,
       "schedule_versions": 0,
       "scheduling_runs": 0,
@@ -29625,19 +29625,6 @@
         "maxStudents": 38
       },
       {
-        "id": "b49bcfd1-4687-50b1-9b0e-ddb7b5581040",
-        "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
-        "offeringType": "activity",
-        "periodsPerWeek": 1,
-        "splitPattern": [
-          1
-        ],
-        "roomTypeId": null,
-        "sectionNo": null,
-        "maxStudents": 38
-      },
-      {
         "id": "c917e9fe-6b97-5e62-84c5-3e83eb7709a2",
         "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
         "subjectId": "75afd7c4-af23-5c54-86e6-fa89f0869a03",
@@ -29651,35 +29638,9 @@
         "maxStudents": 35
       },
       {
-        "id": "6687b5c6-5b0a-5a9c-9245-540a7c47f269",
-        "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
-        "offeringType": "activity",
-        "periodsPerWeek": 1,
-        "splitPattern": [
-          1
-        ],
-        "roomTypeId": null,
-        "sectionNo": null,
-        "maxStudents": 35
-      },
-      {
         "id": "1f900b33-b535-550c-8862-7bd1b952e834",
         "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
         "subjectId": "75afd7c4-af23-5c54-86e6-fa89f0869a03",
-        "offeringType": "activity",
-        "periodsPerWeek": 1,
-        "splitPattern": [
-          1
-        ],
-        "roomTypeId": null,
-        "sectionNo": null,
-        "maxStudents": 39
-      },
-      {
-        "id": "9d664914-ba18-5849-a8b2-be5c5428236a",
-        "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
         "offeringType": "activity",
         "periodsPerWeek": 1,
         "splitPattern": [
@@ -29781,19 +29742,6 @@
         "maxStudents": 31
       },
       {
-        "id": "8db01538-8bca-5830-a4ae-735f5b304de4",
-        "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
-        "offeringType": "activity",
-        "periodsPerWeek": 1,
-        "splitPattern": [
-          1
-        ],
-        "roomTypeId": null,
-        "sectionNo": null,
-        "maxStudents": 31
-      },
-      {
         "id": "3dc86829-ecf8-5d99-b4b6-ff65aface570",
         "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
         "subjectId": "75afd7c4-af23-5c54-86e6-fa89f0869a03",
@@ -29807,35 +29755,9 @@
         "maxStudents": 32
       },
       {
-        "id": "821a41fc-403c-56c8-beaf-f3ae111842d3",
-        "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
-        "offeringType": "activity",
-        "periodsPerWeek": 1,
-        "splitPattern": [
-          1
-        ],
-        "roomTypeId": null,
-        "sectionNo": null,
-        "maxStudents": 32
-      },
-      {
         "id": "5ed89192-374a-5246-ae97-6f5a899e2056",
         "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
         "subjectId": "75afd7c4-af23-5c54-86e6-fa89f0869a03",
-        "offeringType": "activity",
-        "periodsPerWeek": 1,
-        "splitPattern": [
-          1
-        ],
-        "roomTypeId": null,
-        "sectionNo": null,
-        "maxStudents": 40
-      },
-      {
-        "id": "c68c1fb0-0eb4-5cb9-8776-28e62c378122",
-        "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
         "offeringType": "activity",
         "periodsPerWeek": 1,
         "splitPattern": [
@@ -29937,19 +29859,6 @@
         "maxStudents": 32
       },
       {
-        "id": "9f3510dd-a2bf-5ea4-be6e-73782ae7d2c0",
-        "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
-        "offeringType": "activity",
-        "periodsPerWeek": 1,
-        "splitPattern": [
-          1
-        ],
-        "roomTypeId": null,
-        "sectionNo": null,
-        "maxStudents": 32
-      },
-      {
         "id": "095e92fa-fbcb-5286-ab15-5b170b6f3468",
         "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
         "subjectId": "75afd7c4-af23-5c54-86e6-fa89f0869a03",
@@ -29963,35 +29872,9 @@
         "maxStudents": 28
       },
       {
-        "id": "bee7b955-c59f-5134-aa17-2558ccbca364",
-        "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
-        "offeringType": "activity",
-        "periodsPerWeek": 1,
-        "splitPattern": [
-          1
-        ],
-        "roomTypeId": null,
-        "sectionNo": null,
-        "maxStudents": 28
-      },
-      {
         "id": "8c43c5c9-10b9-536e-9def-2255ed7344a5",
         "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
         "subjectId": "75afd7c4-af23-5c54-86e6-fa89f0869a03",
-        "offeringType": "activity",
-        "periodsPerWeek": 1,
-        "splitPattern": [
-          1
-        ],
-        "roomTypeId": null,
-        "sectionNo": null,
-        "maxStudents": 28
-      },
-      {
-        "id": "4973c6cc-0324-5cda-b3e2-707f1bd1c34f",
-        "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
         "offeringType": "activity",
         "periodsPerWeek": 1,
         "splitPattern": [
@@ -30093,19 +29976,6 @@
         "maxStudents": 38
       },
       {
-        "id": "3489c3c5-b877-55a7-bf44-4b9324e5b1df",
-        "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
-        "offeringType": "activity",
-        "periodsPerWeek": 1,
-        "splitPattern": [
-          1
-        ],
-        "roomTypeId": null,
-        "sectionNo": null,
-        "maxStudents": 38
-      },
-      {
         "id": "cdf3e9d6-824e-5de5-857a-5aac3d641465",
         "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
         "subjectId": "75afd7c4-af23-5c54-86e6-fa89f0869a03",
@@ -30119,35 +29989,9 @@
         "maxStudents": 28
       },
       {
-        "id": "8e232853-201b-53d9-af1a-e8ce2ac735f9",
-        "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
-        "offeringType": "activity",
-        "periodsPerWeek": 1,
-        "splitPattern": [
-          1
-        ],
-        "roomTypeId": null,
-        "sectionNo": null,
-        "maxStudents": 28
-      },
-      {
         "id": "dfdfe6d6-616c-52cd-8856-1aeb5814a7ce",
         "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
         "subjectId": "75afd7c4-af23-5c54-86e6-fa89f0869a03",
-        "offeringType": "activity",
-        "periodsPerWeek": 1,
-        "splitPattern": [
-          1
-        ],
-        "roomTypeId": null,
-        "sectionNo": null,
-        "maxStudents": 31
-      },
-      {
-        "id": "31d22059-86a8-5ba9-ba23-24cda98367ec",
-        "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
         "offeringType": "activity",
         "periodsPerWeek": 1,
         "splitPattern": [
@@ -30249,19 +30093,6 @@
         "maxStudents": 34
       },
       {
-        "id": "b25f0d24-bc96-5b3e-92be-9dfdeeaae7b6",
-        "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
-        "offeringType": "activity",
-        "periodsPerWeek": 1,
-        "splitPattern": [
-          1
-        ],
-        "roomTypeId": null,
-        "sectionNo": null,
-        "maxStudents": 34
-      },
-      {
         "id": "378128d3-4a62-5946-ba6d-abcd94b5f7b2",
         "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
         "subjectId": "75afd7c4-af23-5c54-86e6-fa89f0869a03",
@@ -30275,35 +30106,9 @@
         "maxStudents": 33
       },
       {
-        "id": "de2c8682-b202-5881-8d3b-4a5e063d9989",
-        "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
-        "offeringType": "activity",
-        "periodsPerWeek": 1,
-        "splitPattern": [
-          1
-        ],
-        "roomTypeId": null,
-        "sectionNo": null,
-        "maxStudents": 33
-      },
-      {
         "id": "298a5c67-94fa-5f19-905c-349cf41cc221",
         "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
         "subjectId": "75afd7c4-af23-5c54-86e6-fa89f0869a03",
-        "offeringType": "activity",
-        "periodsPerWeek": 1,
-        "splitPattern": [
-          1
-        ],
-        "roomTypeId": null,
-        "sectionNo": null,
-        "maxStudents": 40
-      },
-      {
-        "id": "1a608ca6-0c28-52b0-a2a8-b957d03b2013",
-        "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
         "offeringType": "activity",
         "periodsPerWeek": 1,
         "splitPattern": [
@@ -30405,19 +30210,6 @@
         "maxStudents": 38
       },
       {
-        "id": "b3b16ee0-92e8-59a2-8276-0093bb080c24",
-        "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
-        "offeringType": "activity",
-        "periodsPerWeek": 1,
-        "splitPattern": [
-          1
-        ],
-        "roomTypeId": null,
-        "sectionNo": null,
-        "maxStudents": 38
-      },
-      {
         "id": "1453097c-8ab8-5044-962d-eb16dc7f0c8f",
         "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
         "subjectId": "75afd7c4-af23-5c54-86e6-fa89f0869a03",
@@ -30431,35 +30223,9 @@
         "maxStudents": 36
       },
       {
-        "id": "7bdce800-88ff-5ee5-8caf-669e45fd3030",
-        "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
-        "offeringType": "activity",
-        "periodsPerWeek": 1,
-        "splitPattern": [
-          1
-        ],
-        "roomTypeId": null,
-        "sectionNo": null,
-        "maxStudents": 36
-      },
-      {
         "id": "c52e6f1a-81d0-5c8b-8066-70809fcbd034",
         "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
         "subjectId": "75afd7c4-af23-5c54-86e6-fa89f0869a03",
-        "offeringType": "activity",
-        "periodsPerWeek": 1,
-        "splitPattern": [
-          1
-        ],
-        "roomTypeId": null,
-        "sectionNo": null,
-        "maxStudents": 34
-      },
-      {
-        "id": "014ee3c7-6e94-564d-9a4a-de6efcaf50c4",
-        "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
         "offeringType": "activity",
         "periodsPerWeek": 1,
         "splitPattern": [
@@ -30561,35 +30327,9 @@
         "maxStudents": 36
       },
       {
-        "id": "1c8dd1d3-0bca-51a3-ab35-ecc2e77fca6f",
-        "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
-        "offeringType": "activity",
-        "periodsPerWeek": 1,
-        "splitPattern": [
-          1
-        ],
-        "roomTypeId": null,
-        "sectionNo": null,
-        "maxStudents": 36
-      },
-      {
         "id": "722ce252-28a9-58ea-a1fa-ab500c89af1e",
         "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
         "subjectId": "75afd7c4-af23-5c54-86e6-fa89f0869a03",
-        "offeringType": "activity",
-        "periodsPerWeek": 1,
-        "splitPattern": [
-          1
-        ],
-        "roomTypeId": null,
-        "sectionNo": null,
-        "maxStudents": 34
-      },
-      {
-        "id": "39f98310-962d-5690-ad2f-21c97dc1bf58",
-        "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
         "offeringType": "activity",
         "periodsPerWeek": 1,
         "splitPattern": [
@@ -30691,35 +30431,9 @@
         "maxStudents": 29
       },
       {
-        "id": "7b554eb3-e5dd-5b7c-93ed-bfe709ae130d",
-        "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
-        "offeringType": "activity",
-        "periodsPerWeek": 1,
-        "splitPattern": [
-          1
-        ],
-        "roomTypeId": null,
-        "sectionNo": null,
-        "maxStudents": 29
-      },
-      {
         "id": "4249aa4f-4c73-5363-a770-e10ca2f2497e",
         "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
         "subjectId": "75afd7c4-af23-5c54-86e6-fa89f0869a03",
-        "offeringType": "activity",
-        "periodsPerWeek": 1,
-        "splitPattern": [
-          1
-        ],
-        "roomTypeId": null,
-        "sectionNo": null,
-        "maxStudents": 36
-      },
-      {
-        "id": "9372661d-6cb3-587f-b3b8-f6d83b0fbad5",
-        "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
         "offeringType": "activity",
         "periodsPerWeek": 1,
         "splitPattern": [
@@ -30821,35 +30535,9 @@
         "maxStudents": 32
       },
       {
-        "id": "40ce6b99-755f-5c0b-ab64-37db8a1de704",
-        "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
-        "offeringType": "activity",
-        "periodsPerWeek": 1,
-        "splitPattern": [
-          1
-        ],
-        "roomTypeId": null,
-        "sectionNo": null,
-        "maxStudents": 32
-      },
-      {
         "id": "8337546b-c96b-50ad-83f4-2a09560a1384",
         "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
         "subjectId": "75afd7c4-af23-5c54-86e6-fa89f0869a03",
-        "offeringType": "activity",
-        "periodsPerWeek": 1,
-        "splitPattern": [
-          1
-        ],
-        "roomTypeId": null,
-        "sectionNo": null,
-        "maxStudents": 31
-      },
-      {
-        "id": "3cb9d363-387c-577b-a40e-27d8790389af",
-        "termId": "922ac82f-2b45-59f9-ae1f-2d49203bd100",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
         "offeringType": "activity",
         "periodsPerWeek": 1,
         "splitPattern": [
@@ -33212,23 +32900,11 @@
         "groupId": "82de63e9-e082-5217-9e14-2782ecaec18f"
       },
       {
-        "offeringId": "b49bcfd1-4687-50b1-9b0e-ddb7b5581040",
-        "groupId": "82de63e9-e082-5217-9e14-2782ecaec18f"
-      },
-      {
         "offeringId": "c917e9fe-6b97-5e62-84c5-3e83eb7709a2",
         "groupId": "f11437bd-af8d-5483-baba-5bfd68888faa"
       },
       {
-        "offeringId": "6687b5c6-5b0a-5a9c-9245-540a7c47f269",
-        "groupId": "f11437bd-af8d-5483-baba-5bfd68888faa"
-      },
-      {
         "offeringId": "1f900b33-b535-550c-8862-7bd1b952e834",
-        "groupId": "f09ec77c-68b9-5987-a211-81bbfde85546"
-      },
-      {
-        "offeringId": "9d664914-ba18-5849-a8b2-be5c5428236a",
         "groupId": "f09ec77c-68b9-5987-a211-81bbfde85546"
       },
       {
@@ -33260,23 +32936,11 @@
         "groupId": "5306f50c-be17-5e66-9dfe-400321786dcc"
       },
       {
-        "offeringId": "8db01538-8bca-5830-a4ae-735f5b304de4",
-        "groupId": "5306f50c-be17-5e66-9dfe-400321786dcc"
-      },
-      {
         "offeringId": "3dc86829-ecf8-5d99-b4b6-ff65aface570",
         "groupId": "b5f61f3f-e4d5-5d12-8bb0-8fa1c9175a5a"
       },
       {
-        "offeringId": "821a41fc-403c-56c8-beaf-f3ae111842d3",
-        "groupId": "b5f61f3f-e4d5-5d12-8bb0-8fa1c9175a5a"
-      },
-      {
         "offeringId": "5ed89192-374a-5246-ae97-6f5a899e2056",
-        "groupId": "648553e3-8bcc-58a2-b27d-bf13d28a91ab"
-      },
-      {
-        "offeringId": "c68c1fb0-0eb4-5cb9-8776-28e62c378122",
         "groupId": "648553e3-8bcc-58a2-b27d-bf13d28a91ab"
       },
       {
@@ -33308,23 +32972,11 @@
         "groupId": "2b0b414a-19d4-5a13-8191-9144d42370ff"
       },
       {
-        "offeringId": "9f3510dd-a2bf-5ea4-be6e-73782ae7d2c0",
-        "groupId": "2b0b414a-19d4-5a13-8191-9144d42370ff"
-      },
-      {
         "offeringId": "095e92fa-fbcb-5286-ab15-5b170b6f3468",
         "groupId": "113655b6-0141-5984-95cd-9aaa223491b0"
       },
       {
-        "offeringId": "bee7b955-c59f-5134-aa17-2558ccbca364",
-        "groupId": "113655b6-0141-5984-95cd-9aaa223491b0"
-      },
-      {
         "offeringId": "8c43c5c9-10b9-536e-9def-2255ed7344a5",
-        "groupId": "372aac5b-970d-5ec5-8c57-a89960f4bea6"
-      },
-      {
-        "offeringId": "4973c6cc-0324-5cda-b3e2-707f1bd1c34f",
         "groupId": "372aac5b-970d-5ec5-8c57-a89960f4bea6"
       },
       {
@@ -33356,23 +33008,11 @@
         "groupId": "0eebec9c-dcf4-5235-82b4-e6d85ca92521"
       },
       {
-        "offeringId": "3489c3c5-b877-55a7-bf44-4b9324e5b1df",
-        "groupId": "0eebec9c-dcf4-5235-82b4-e6d85ca92521"
-      },
-      {
         "offeringId": "cdf3e9d6-824e-5de5-857a-5aac3d641465",
         "groupId": "0b5ef6aa-c24b-5696-8574-39054e34cc43"
       },
       {
-        "offeringId": "8e232853-201b-53d9-af1a-e8ce2ac735f9",
-        "groupId": "0b5ef6aa-c24b-5696-8574-39054e34cc43"
-      },
-      {
         "offeringId": "dfdfe6d6-616c-52cd-8856-1aeb5814a7ce",
-        "groupId": "0d3498f9-e555-55eb-860b-598471f8f99f"
-      },
-      {
-        "offeringId": "31d22059-86a8-5ba9-ba23-24cda98367ec",
         "groupId": "0d3498f9-e555-55eb-860b-598471f8f99f"
       },
       {
@@ -33404,23 +33044,11 @@
         "groupId": "ded837c2-b4bd-5adc-a43b-baee92d7cf2f"
       },
       {
-        "offeringId": "b25f0d24-bc96-5b3e-92be-9dfdeeaae7b6",
-        "groupId": "ded837c2-b4bd-5adc-a43b-baee92d7cf2f"
-      },
-      {
         "offeringId": "378128d3-4a62-5946-ba6d-abcd94b5f7b2",
         "groupId": "66560149-3ce3-594f-837d-f51b2d1fb0e3"
       },
       {
-        "offeringId": "de2c8682-b202-5881-8d3b-4a5e063d9989",
-        "groupId": "66560149-3ce3-594f-837d-f51b2d1fb0e3"
-      },
-      {
         "offeringId": "298a5c67-94fa-5f19-905c-349cf41cc221",
-        "groupId": "a5e1fa59-69b0-51a0-bde8-de2c9147af33"
-      },
-      {
-        "offeringId": "1a608ca6-0c28-52b0-a2a8-b957d03b2013",
         "groupId": "a5e1fa59-69b0-51a0-bde8-de2c9147af33"
       },
       {
@@ -33452,23 +33080,11 @@
         "groupId": "b7671470-2253-53ba-82c8-3976a7998d92"
       },
       {
-        "offeringId": "b3b16ee0-92e8-59a2-8276-0093bb080c24",
-        "groupId": "b7671470-2253-53ba-82c8-3976a7998d92"
-      },
-      {
         "offeringId": "1453097c-8ab8-5044-962d-eb16dc7f0c8f",
         "groupId": "dba4d7d2-f0cd-5e6b-9965-7a01c2fc34b4"
       },
       {
-        "offeringId": "7bdce800-88ff-5ee5-8caf-669e45fd3030",
-        "groupId": "dba4d7d2-f0cd-5e6b-9965-7a01c2fc34b4"
-      },
-      {
         "offeringId": "c52e6f1a-81d0-5c8b-8066-70809fcbd034",
-        "groupId": "5993235d-f934-5937-8494-3c19b97905fc"
-      },
-      {
-        "offeringId": "014ee3c7-6e94-564d-9a4a-de6efcaf50c4",
         "groupId": "5993235d-f934-5937-8494-3c19b97905fc"
       },
       {
@@ -33500,15 +33116,7 @@
         "groupId": "9a4f5ae0-cced-5b5b-b2ad-cc18c4f36678"
       },
       {
-        "offeringId": "1c8dd1d3-0bca-51a3-ab35-ecc2e77fca6f",
-        "groupId": "9a4f5ae0-cced-5b5b-b2ad-cc18c4f36678"
-      },
-      {
         "offeringId": "722ce252-28a9-58ea-a1fa-ab500c89af1e",
-        "groupId": "b60a01f9-5abc-59f5-a533-a20db27655b1"
-      },
-      {
-        "offeringId": "39f98310-962d-5690-ad2f-21c97dc1bf58",
         "groupId": "b60a01f9-5abc-59f5-a533-a20db27655b1"
       },
       {
@@ -33540,15 +33148,7 @@
         "groupId": "615acffb-7f22-579f-9e99-4c48b015d489"
       },
       {
-        "offeringId": "7b554eb3-e5dd-5b7c-93ed-bfe709ae130d",
-        "groupId": "615acffb-7f22-579f-9e99-4c48b015d489"
-      },
-      {
         "offeringId": "4249aa4f-4c73-5363-a770-e10ca2f2497e",
-        "groupId": "de4c4b09-8e8e-5dad-9467-41a388e86396"
-      },
-      {
-        "offeringId": "9372661d-6cb3-587f-b3b8-f6d83b0fbad5",
         "groupId": "de4c4b09-8e8e-5dad-9467-41a388e86396"
       },
       {
@@ -33580,15 +33180,7 @@
         "groupId": "0878879f-071e-53d8-8f0a-0ca3e98d61d3"
       },
       {
-        "offeringId": "40ce6b99-755f-5c0b-ab64-37db8a1de704",
-        "groupId": "0878879f-071e-53d8-8f0a-0ca3e98d61d3"
-      },
-      {
         "offeringId": "8337546b-c96b-50ad-83f4-2a09560a1384",
-        "groupId": "cdd3128d-6456-57db-8c11-188319033084"
-      },
-      {
-        "offeringId": "3cb9d363-387c-577b-a40e-27d8790389af",
         "groupId": "cdd3128d-6456-57db-8c11-188319033084"
       },
       {
@@ -37028,31 +36620,13 @@
         "role": "main"
       },
       {
-        "offeringId": "b49bcfd1-4687-50b1-9b0e-ddb7b5581040",
-        "staffId": "acbc469b-3716-5988-8254-f8b5f6e4d739",
-        "subgroupCode": null,
-        "role": "main"
-      },
-      {
         "offeringId": "c917e9fe-6b97-5e62-84c5-3e83eb7709a2",
         "staffId": "b7c235b6-22eb-5266-9826-2660828aa8ba",
         "subgroupCode": null,
         "role": "main"
       },
       {
-        "offeringId": "6687b5c6-5b0a-5a9c-9245-540a7c47f269",
-        "staffId": "b7c235b6-22eb-5266-9826-2660828aa8ba",
-        "subgroupCode": null,
-        "role": "main"
-      },
-      {
         "offeringId": "1f900b33-b535-550c-8862-7bd1b952e834",
-        "staffId": "1b62e698-6598-51a2-b155-8747efe648ca",
-        "subgroupCode": null,
-        "role": "main"
-      },
-      {
-        "offeringId": "9d664914-ba18-5849-a8b2-be5c5428236a",
         "staffId": "1b62e698-6598-51a2-b155-8747efe648ca",
         "subgroupCode": null,
         "role": "main"
@@ -37100,31 +36674,13 @@
         "role": "main"
       },
       {
-        "offeringId": "8db01538-8bca-5830-a4ae-735f5b304de4",
-        "staffId": "c723d67d-ecfd-5c72-84cf-6f9870309a2b",
-        "subgroupCode": null,
-        "role": "main"
-      },
-      {
         "offeringId": "3dc86829-ecf8-5d99-b4b6-ff65aface570",
         "staffId": "704b6cf1-3440-5f71-903a-0d7d6c040061",
         "subgroupCode": null,
         "role": "main"
       },
       {
-        "offeringId": "821a41fc-403c-56c8-beaf-f3ae111842d3",
-        "staffId": "704b6cf1-3440-5f71-903a-0d7d6c040061",
-        "subgroupCode": null,
-        "role": "main"
-      },
-      {
         "offeringId": "5ed89192-374a-5246-ae97-6f5a899e2056",
-        "staffId": "8c907efa-10e2-5212-bf26-1541a1458794",
-        "subgroupCode": null,
-        "role": "main"
-      },
-      {
-        "offeringId": "c68c1fb0-0eb4-5cb9-8776-28e62c378122",
         "staffId": "8c907efa-10e2-5212-bf26-1541a1458794",
         "subgroupCode": null,
         "role": "main"
@@ -37172,31 +36728,13 @@
         "role": "main"
       },
       {
-        "offeringId": "9f3510dd-a2bf-5ea4-be6e-73782ae7d2c0",
-        "staffId": "98bff255-969c-5caf-baf3-8cf595cffde4",
-        "subgroupCode": null,
-        "role": "main"
-      },
-      {
         "offeringId": "095e92fa-fbcb-5286-ab15-5b170b6f3468",
         "staffId": "547ea820-ef59-58ca-add8-aafe2feb62b0",
         "subgroupCode": null,
         "role": "main"
       },
       {
-        "offeringId": "bee7b955-c59f-5134-aa17-2558ccbca364",
-        "staffId": "547ea820-ef59-58ca-add8-aafe2feb62b0",
-        "subgroupCode": null,
-        "role": "main"
-      },
-      {
         "offeringId": "8c43c5c9-10b9-536e-9def-2255ed7344a5",
-        "staffId": "e6b31bcd-efba-515c-b8cb-a9c827211a39",
-        "subgroupCode": null,
-        "role": "main"
-      },
-      {
-        "offeringId": "4973c6cc-0324-5cda-b3e2-707f1bd1c34f",
         "staffId": "e6b31bcd-efba-515c-b8cb-a9c827211a39",
         "subgroupCode": null,
         "role": "main"
@@ -37244,31 +36782,13 @@
         "role": "main"
       },
       {
-        "offeringId": "3489c3c5-b877-55a7-bf44-4b9324e5b1df",
-        "staffId": "1ae81168-08c7-50ce-b77e-033a9d2f021d",
-        "subgroupCode": null,
-        "role": "main"
-      },
-      {
         "offeringId": "cdf3e9d6-824e-5de5-857a-5aac3d641465",
         "staffId": "4c312c2b-9e4d-5f4a-9055-be931381db5e",
         "subgroupCode": null,
         "role": "main"
       },
       {
-        "offeringId": "8e232853-201b-53d9-af1a-e8ce2ac735f9",
-        "staffId": "4c312c2b-9e4d-5f4a-9055-be931381db5e",
-        "subgroupCode": null,
-        "role": "main"
-      },
-      {
         "offeringId": "dfdfe6d6-616c-52cd-8856-1aeb5814a7ce",
-        "staffId": "f168e7f7-dbd8-510a-9492-b26290360a7c",
-        "subgroupCode": null,
-        "role": "main"
-      },
-      {
-        "offeringId": "31d22059-86a8-5ba9-ba23-24cda98367ec",
         "staffId": "f168e7f7-dbd8-510a-9492-b26290360a7c",
         "subgroupCode": null,
         "role": "main"
@@ -37316,31 +36836,13 @@
         "role": "main"
       },
       {
-        "offeringId": "b25f0d24-bc96-5b3e-92be-9dfdeeaae7b6",
-        "staffId": "5c071fe3-3b2c-56da-8d23-56c383d19c66",
-        "subgroupCode": null,
-        "role": "main"
-      },
-      {
         "offeringId": "378128d3-4a62-5946-ba6d-abcd94b5f7b2",
         "staffId": "1e80b888-7262-58da-913e-54b24dfa551a",
         "subgroupCode": null,
         "role": "main"
       },
       {
-        "offeringId": "de2c8682-b202-5881-8d3b-4a5e063d9989",
-        "staffId": "1e80b888-7262-58da-913e-54b24dfa551a",
-        "subgroupCode": null,
-        "role": "main"
-      },
-      {
         "offeringId": "298a5c67-94fa-5f19-905c-349cf41cc221",
-        "staffId": "7c702672-95ab-5c58-bb94-4428d29bf4a6",
-        "subgroupCode": null,
-        "role": "main"
-      },
-      {
-        "offeringId": "1a608ca6-0c28-52b0-a2a8-b957d03b2013",
         "staffId": "7c702672-95ab-5c58-bb94-4428d29bf4a6",
         "subgroupCode": null,
         "role": "main"
@@ -37388,31 +36890,13 @@
         "role": "main"
       },
       {
-        "offeringId": "b3b16ee0-92e8-59a2-8276-0093bb080c24",
-        "staffId": "9f460332-fb7a-57a7-bbf4-d64faa85de22",
-        "subgroupCode": null,
-        "role": "main"
-      },
-      {
         "offeringId": "1453097c-8ab8-5044-962d-eb16dc7f0c8f",
         "staffId": "0391afbf-c44c-5b29-8130-c238f35a0258",
         "subgroupCode": null,
         "role": "main"
       },
       {
-        "offeringId": "7bdce800-88ff-5ee5-8caf-669e45fd3030",
-        "staffId": "0391afbf-c44c-5b29-8130-c238f35a0258",
-        "subgroupCode": null,
-        "role": "main"
-      },
-      {
         "offeringId": "c52e6f1a-81d0-5c8b-8066-70809fcbd034",
-        "staffId": "f4c5fc52-9c37-53bf-8446-8efcfcdb63dd",
-        "subgroupCode": null,
-        "role": "main"
-      },
-      {
-        "offeringId": "014ee3c7-6e94-564d-9a4a-de6efcaf50c4",
         "staffId": "f4c5fc52-9c37-53bf-8446-8efcfcdb63dd",
         "subgroupCode": null,
         "role": "main"
@@ -37460,19 +36944,7 @@
         "role": "main"
       },
       {
-        "offeringId": "1c8dd1d3-0bca-51a3-ab35-ecc2e77fca6f",
-        "staffId": "ca939903-86e3-555e-9c40-05eddf55a912",
-        "subgroupCode": null,
-        "role": "main"
-      },
-      {
         "offeringId": "722ce252-28a9-58ea-a1fa-ab500c89af1e",
-        "staffId": "6181e536-86d5-56e3-bba4-fcc259e3d4f8",
-        "subgroupCode": null,
-        "role": "main"
-      },
-      {
-        "offeringId": "39f98310-962d-5690-ad2f-21c97dc1bf58",
         "staffId": "6181e536-86d5-56e3-bba4-fcc259e3d4f8",
         "subgroupCode": null,
         "role": "main"
@@ -37520,19 +36992,7 @@
         "role": "main"
       },
       {
-        "offeringId": "7b554eb3-e5dd-5b7c-93ed-bfe709ae130d",
-        "staffId": "40f251e1-a03e-5052-bdce-382df5f93db1",
-        "subgroupCode": null,
-        "role": "main"
-      },
-      {
         "offeringId": "4249aa4f-4c73-5363-a770-e10ca2f2497e",
-        "staffId": "5aac5129-7b47-5d54-a875-d204b5b78cf2",
-        "subgroupCode": null,
-        "role": "main"
-      },
-      {
-        "offeringId": "9372661d-6cb3-587f-b3b8-f6d83b0fbad5",
         "staffId": "5aac5129-7b47-5d54-a875-d204b5b78cf2",
         "subgroupCode": null,
         "role": "main"
@@ -37580,19 +37040,7 @@
         "role": "main"
       },
       {
-        "offeringId": "40ce6b99-755f-5c0b-ab64-37db8a1de704",
-        "staffId": "7bc84806-cec4-5d6a-a253-d3f80be92ffa",
-        "subgroupCode": null,
-        "role": "main"
-      },
-      {
         "offeringId": "8337546b-c96b-50ad-83f4-2a09560a1384",
-        "staffId": "a52162bf-015a-56ce-a55c-1a6308c9f70f",
-        "subgroupCode": null,
-        "role": "main"
-      },
-      {
-        "offeringId": "3cb9d363-387c-577b-a40e-27d8790389af",
         "staffId": "a52162bf-015a-56ce-a55c-1a6308c9f70f",
         "subgroupCode": null,
         "role": "main"
@@ -41258,28 +40706,13 @@
         "groupId": null
       },
       {
-        "staffId": "acbc469b-3716-5988-8254-f8b5f6e4d739",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
-        "groupId": null
-      },
-      {
         "staffId": "b7c235b6-22eb-5266-9826-2660828aa8ba",
         "subjectId": "75afd7c4-af23-5c54-86e6-fa89f0869a03",
         "groupId": null
       },
       {
-        "staffId": "b7c235b6-22eb-5266-9826-2660828aa8ba",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
-        "groupId": null
-      },
-      {
         "staffId": "1b62e698-6598-51a2-b155-8747efe648ca",
         "subjectId": "75afd7c4-af23-5c54-86e6-fa89f0869a03",
-        "groupId": null
-      },
-      {
-        "staffId": "1b62e698-6598-51a2-b155-8747efe648ca",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
         "groupId": null
       },
       {
@@ -41318,28 +40751,13 @@
         "groupId": null
       },
       {
-        "staffId": "c723d67d-ecfd-5c72-84cf-6f9870309a2b",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
-        "groupId": null
-      },
-      {
         "staffId": "704b6cf1-3440-5f71-903a-0d7d6c040061",
         "subjectId": "75afd7c4-af23-5c54-86e6-fa89f0869a03",
         "groupId": null
       },
       {
-        "staffId": "704b6cf1-3440-5f71-903a-0d7d6c040061",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
-        "groupId": null
-      },
-      {
         "staffId": "8c907efa-10e2-5212-bf26-1541a1458794",
         "subjectId": "75afd7c4-af23-5c54-86e6-fa89f0869a03",
-        "groupId": null
-      },
-      {
-        "staffId": "8c907efa-10e2-5212-bf26-1541a1458794",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
         "groupId": null
       },
       {
@@ -41378,28 +40796,13 @@
         "groupId": null
       },
       {
-        "staffId": "98bff255-969c-5caf-baf3-8cf595cffde4",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
-        "groupId": null
-      },
-      {
         "staffId": "547ea820-ef59-58ca-add8-aafe2feb62b0",
         "subjectId": "75afd7c4-af23-5c54-86e6-fa89f0869a03",
         "groupId": null
       },
       {
-        "staffId": "547ea820-ef59-58ca-add8-aafe2feb62b0",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
-        "groupId": null
-      },
-      {
         "staffId": "e6b31bcd-efba-515c-b8cb-a9c827211a39",
         "subjectId": "75afd7c4-af23-5c54-86e6-fa89f0869a03",
-        "groupId": null
-      },
-      {
-        "staffId": "e6b31bcd-efba-515c-b8cb-a9c827211a39",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
         "groupId": null
       },
       {
@@ -41438,28 +40841,13 @@
         "groupId": null
       },
       {
-        "staffId": "1ae81168-08c7-50ce-b77e-033a9d2f021d",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
-        "groupId": null
-      },
-      {
         "staffId": "4c312c2b-9e4d-5f4a-9055-be931381db5e",
         "subjectId": "75afd7c4-af23-5c54-86e6-fa89f0869a03",
         "groupId": null
       },
       {
-        "staffId": "4c312c2b-9e4d-5f4a-9055-be931381db5e",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
-        "groupId": null
-      },
-      {
         "staffId": "f168e7f7-dbd8-510a-9492-b26290360a7c",
         "subjectId": "75afd7c4-af23-5c54-86e6-fa89f0869a03",
-        "groupId": null
-      },
-      {
-        "staffId": "f168e7f7-dbd8-510a-9492-b26290360a7c",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
         "groupId": null
       },
       {
@@ -41498,28 +40886,13 @@
         "groupId": null
       },
       {
-        "staffId": "5c071fe3-3b2c-56da-8d23-56c383d19c66",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
-        "groupId": null
-      },
-      {
         "staffId": "1e80b888-7262-58da-913e-54b24dfa551a",
         "subjectId": "75afd7c4-af23-5c54-86e6-fa89f0869a03",
         "groupId": null
       },
       {
-        "staffId": "1e80b888-7262-58da-913e-54b24dfa551a",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
-        "groupId": null
-      },
-      {
         "staffId": "7c702672-95ab-5c58-bb94-4428d29bf4a6",
         "subjectId": "75afd7c4-af23-5c54-86e6-fa89f0869a03",
-        "groupId": null
-      },
-      {
-        "staffId": "7c702672-95ab-5c58-bb94-4428d29bf4a6",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
         "groupId": null
       },
       {
@@ -41558,28 +40931,13 @@
         "groupId": null
       },
       {
-        "staffId": "9f460332-fb7a-57a7-bbf4-d64faa85de22",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
-        "groupId": null
-      },
-      {
         "staffId": "0391afbf-c44c-5b29-8130-c238f35a0258",
         "subjectId": "75afd7c4-af23-5c54-86e6-fa89f0869a03",
         "groupId": null
       },
       {
-        "staffId": "0391afbf-c44c-5b29-8130-c238f35a0258",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
-        "groupId": null
-      },
-      {
         "staffId": "f4c5fc52-9c37-53bf-8446-8efcfcdb63dd",
         "subjectId": "75afd7c4-af23-5c54-86e6-fa89f0869a03",
-        "groupId": null
-      },
-      {
-        "staffId": "f4c5fc52-9c37-53bf-8446-8efcfcdb63dd",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
         "groupId": null
       },
       {
@@ -41618,18 +40976,8 @@
         "groupId": null
       },
       {
-        "staffId": "ca939903-86e3-555e-9c40-05eddf55a912",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
-        "groupId": null
-      },
-      {
         "staffId": "6181e536-86d5-56e3-bba4-fcc259e3d4f8",
         "subjectId": "75afd7c4-af23-5c54-86e6-fa89f0869a03",
-        "groupId": null
-      },
-      {
-        "staffId": "6181e536-86d5-56e3-bba4-fcc259e3d4f8",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
         "groupId": null
       },
       {
@@ -41668,18 +41016,8 @@
         "groupId": null
       },
       {
-        "staffId": "40f251e1-a03e-5052-bdce-382df5f93db1",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
-        "groupId": null
-      },
-      {
         "staffId": "5aac5129-7b47-5d54-a875-d204b5b78cf2",
         "subjectId": "75afd7c4-af23-5c54-86e6-fa89f0869a03",
-        "groupId": null
-      },
-      {
-        "staffId": "5aac5129-7b47-5d54-a875-d204b5b78cf2",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
         "groupId": null
       },
       {
@@ -41718,18 +41056,8 @@
         "groupId": null
       },
       {
-        "staffId": "7bc84806-cec4-5d6a-a253-d3f80be92ffa",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
-        "groupId": null
-      },
-      {
         "staffId": "a52162bf-015a-56ce-a55c-1a6308c9f70f",
         "subjectId": "75afd7c4-af23-5c54-86e6-fa89f0869a03",
-        "groupId": null
-      },
-      {
-        "staffId": "a52162bf-015a-56ce-a55c-1a6308c9f70f",
-        "subjectId": "f0ae75b9-df3a-5cac-b365-4c05e397a7b6",
         "groupId": null
       },
       {

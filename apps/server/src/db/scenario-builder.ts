@@ -773,7 +773,7 @@ function buildScenario(spec: ScenarioSpec): ScenarioDataset {
 
   // Advisors & activity periods ---------------------------------------------------
   // Each group gets a core teacher of its department as advisor (ครูที่ปรึกษา), who teaches
-  // its weekly homeroom (H22/H23). ปวช. groups also have one scout period, led by the advisor.
+  // its weekly homeroom (H22/H23). ปวช. ปี 1 groups also have one scout period, led by the advisor.
   const advising = new Map<string, number>();
   for (const group of studentGroups) {
     const deptCode = groupSpecs.get(group.id)!.dept;
@@ -807,7 +807,8 @@ function buildScenario(spec: ScenarioSpec): ScenarioDataset {
   };
   for (const group of studentGroups) {
     const activities = [activitySubject(HOMEROOM_SUBJECT_CODE, HOMEROOM_SUBJECT_NAME, null)];
-    if (group.level === 'ปวช.') activities.push(activitySubject(SCOUT_SUBJECT_CODE, SCOUT_SUBJECT_NAME, 'dome'));
+    // Scouts (ลูกเสือวิสามัญ) for first-year ปวช. groups, all together in one locked slot (SCOUT_SLOT).
+    if (group.level === 'ปวช.' && group.yearNo === 1) activities.push(activitySubject(SCOUT_SUBJECT_CODE, SCOUT_SUBJECT_NAME, 'dome'));
     for (const subject of activities) {
       const offeringId = id('offering', subject.subjectCode, group.groupCode);
       courseOfferings.push({

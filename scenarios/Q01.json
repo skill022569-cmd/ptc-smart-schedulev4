@@ -33,12 +33,12 @@
       "subgroups": 2,
       "students": 136,
       "subjects": 41,
-      "course_offerings": 45,
-      "offering_groups": 45,
-      "offering_teachers": 46,
+      "course_offerings": 44,
+      "offering_groups": 44,
+      "offering_teachers": 45,
       "elective_enrollments": 0,
       "fixed_blocks": 1,
-      "teacher_subject_eligibility": 81,
+      "teacher_subject_eligibility": 80,
       "constraint_configs": 72,
       "schedule_versions": 0,
       "scheduling_runs": 0,
@@ -2859,19 +2859,6 @@
         "maxStudents": 36
       },
       {
-        "id": "b47c306b-1d50-5f9d-8204-a5673d760bb0",
-        "termId": "66c8724d-8bc7-5030-bd8c-207016f98d79",
-        "subjectId": "dc1b7b2e-42dc-57a0-923a-07eee8398aea",
-        "offeringType": "activity",
-        "periodsPerWeek": 1,
-        "splitPattern": [
-          1
-        ],
-        "roomTypeId": null,
-        "sectionNo": null,
-        "maxStudents": 36
-      },
-      {
         "id": "3b7500d0-aba6-5b29-9a75-8ae319a4dbf6",
         "termId": "66c8724d-8bc7-5030-bd8c-207016f98d79",
         "subjectId": "2d9c037c-df03-5b0f-855b-9b8ef145e8af",
@@ -3065,10 +3052,6 @@
       },
       {
         "offeringId": "6b0c43d8-0475-5fae-8b2d-baedd76387fb",
-        "groupId": "39853b1f-8949-53f5-8ee6-c6fa48023856"
-      },
-      {
-        "offeringId": "b47c306b-1d50-5f9d-8204-a5673d760bb0",
         "groupId": "39853b1f-8949-53f5-8ee6-c6fa48023856"
       },
       {
@@ -3335,12 +3318,6 @@
       },
       {
         "offeringId": "6b0c43d8-0475-5fae-8b2d-baedd76387fb",
-        "staffId": "749e145e-0576-5bc8-9182-a86fc903f85e",
-        "subgroupCode": null,
-        "role": "main"
-      },
-      {
-        "offeringId": "b47c306b-1d50-5f9d-8204-a5673d760bb0",
         "staffId": "749e145e-0576-5bc8-9182-a86fc903f85e",
         "subgroupCode": null,
         "role": "main"
@@ -3763,11 +3740,6 @@
       {
         "staffId": "749e145e-0576-5bc8-9182-a86fc903f85e",
         "subjectId": "2d9c037c-df03-5b0f-855b-9b8ef145e8af",
-        "groupId": null
-      },
-      {
-        "staffId": "749e145e-0576-5bc8-9182-a86fc903f85e",
-        "subjectId": "dc1b7b2e-42dc-57a0-923a-07eee8398aea",
         "groupId": null
       },
       {
