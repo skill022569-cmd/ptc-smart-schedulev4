@@ -290,7 +290,7 @@ export function App() {
         return <StaffPage key={scopeKey} profile={profile} role={effectiveRole} onOpenTimetable={canSee('views') ? openTimetable : undefined} />;
       case 'dashboard':
       default:
-        return <DashboardPage key={scopeKey} profile={profile} canSolve={effectiveRole === 'admin'} />;
+        return <DashboardPage key={scopeKey} profile={profile} />;
     }
   };
 

@@ -183,7 +183,7 @@ export function ImportPage({ profile, onCommitted }: { profile: string; onCommit
       </div>
 
       <div className="flex flex-wrap gap-3">
-        <button onClick={() => void runPreview()} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800">
+        <button onClick={() => void runPreview()} className="rounded-lg bg-indigo-700 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-800">
           ตรวจสอบ Data Check
         </button>
         {validation?.valid && (

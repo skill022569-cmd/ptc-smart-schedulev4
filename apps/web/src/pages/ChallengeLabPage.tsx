@@ -230,7 +230,7 @@ export function ChallengeLabPage({ profile, onApplied }: { profile: string; onAp
             <input value={paramsText} onChange={(e) => setParamsText(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 font-mono text-xs px-3 py-2" />
           </label>
           <div className="flex flex-wrap gap-2">
-            <button onClick={() => void addRule()} className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800">
+            <button onClick={() => void addRule()} className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-700 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-800">
               <Plus className="h-4 w-4" /> เพิ่มเงื่อนไข &amp; ตรวจผลกระทบ
             </button>
             <button
