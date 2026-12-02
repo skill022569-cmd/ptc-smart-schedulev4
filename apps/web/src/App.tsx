@@ -285,7 +285,7 @@ export function App() {
       case 'people':
         return <PeopleAdminPage key={scopeKey} isRealAdmin={isRealAdmin} />;
       case 'subjects':
-        return <SubjectsPage key={scopeKey} profile={profile} onNavigate={navigate} onAdded={onMutated} />;
+        return <SubjectsPage key={scopeKey} profile={profile} canAutoPlace={effectiveRole === 'admin'} onNavigate={navigate} onAdded={onMutated} />;
       case 'staff':
         return <StaffPage key={scopeKey} profile={profile} role={effectiveRole} onOpenTimetable={canSee('views') ? openTimetable : undefined} />;
       case 'dashboard':

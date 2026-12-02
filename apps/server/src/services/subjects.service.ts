@@ -31,7 +31,9 @@ export const NewSubjectSchema = z
     roomTypeId: z.string().min(1).nullable().optional(),
     /** A standard type not yet in the database (e.g. `dome`): created on save. */
     roomTypeCode: z.enum(Object.keys(ROOM_TYPE_LABELS_TH) as [string, ...string[]]).nullable().optional(),
-    groupIds: z.array(z.string().min(1)).min(1).max(20),
+    groupIds: z.array(z.string().min(1)).min(1).max(300),
+    /** true = each group gets its own class (own block in the tray); false = the groups study together. */
+    separate: z.boolean().optional().default(false),
     staffId: z.string().min(1),
   })
   .refine((v) => v.theoryHours + v.practiceHours >= 1, { message: 'ต้องมีชั่วโมงเรียนอย่างน้อย 1 คาบต่อสัปดาห์' });
@@ -46,7 +48,7 @@ export async function addSubject(
   versionId: string | null,
   input: NewSubject,
   actorId: string | null,
-): Promise<{ subjectId: string; offeringId: string; itemId: string | null }> {
+): Promise<{ subjectId: string; offeringIds: string[]; itemIds: string[] }> {
   const year = mostCommon(ctx.subjects.map((s) => s.curriculumYear)) ?? ctx.term.academicYear;
   if (ctx.subjects.some((s) => s.subjectCode === input.subjectCode && s.curriculumYear === year)) {
     throw new Error(`มีรายวิชารหัส ${input.subjectCode} (หลักสูตร ${year}) อยู่แล้ว`);
@@ -66,8 +68,12 @@ export async function addSubject(
 
   const periods = input.theoryHours + input.practiceHours;
   const subjectId = randomUUID();
-  const offeringId = randomUUID();
-  const itemId = versionId ? randomUUID() : null;
+  // One offering (and one tray block) per class: every group on its own, or all groups together.
+  const classes = (input.separate ? input.groupIds.map((g) => [g]) : [input.groupIds]).map((groupIds) => ({
+    groupIds,
+    offeringId: randomUUID(),
+    itemId: versionId ? randomUUID() : null,
+  }));
   await db.transaction(async (tx) => {
     if (newRoomType) await tx.insert(roomTypes).values(newRoomType as never);
     await tx.insert(subjects).values({
@@ -84,21 +90,24 @@ export async function addSubject(
       mustBeConsecutive: false,
       timePreference: 'any',
     } as never);
-    await tx.insert(courseOfferings).values({
-      id: offeringId,
-      termId: ctx.term.id,
-      subjectId,
-      offeringType: 'regular',
-      periodsPerWeek: periods,
-      splitPattern: [periods],
-      roomTypeId,
-      sectionNo: null,
-      maxStudents: null,
-    } as never);
-    await tx.insert(offeringGroups).values(input.groupIds.map((groupId) => ({ offeringId, groupId })) as never);
-    await tx.insert(offeringTeachers).values({ offeringId, staffId: input.staffId, subgroupCode: null, role: 'main' } as never);
+    await tx.insert(courseOfferings).values(
+      classes.map((c, i) => ({
+        id: c.offeringId,
+        termId: ctx.term.id,
+        subjectId,
+        offeringType: 'regular',
+        periodsPerWeek: periods,
+        splitPattern: [periods],
+        roomTypeId,
+        sectionNo: classes.length > 1 ? i + 1 : null,
+        maxStudents: null,
+      })) as never,
+    );
+    await tx.insert(offeringGroups).values(classes.flatMap((c) => c.groupIds.map((groupId) => ({ offeringId: c.offeringId, groupId }))) as never);
+    await tx.insert(offeringTeachers).values(classes.map((c) => ({ offeringId: c.offeringId, staffId: input.staffId, subgroupCode: null, role: 'main' })) as never);
     await tx.insert(teacherSubjectEligibility).values({ staffId: input.staffId, subjectId, groupId: null } as never);
-    if (itemId && versionId) {
+    for (const { offeringId, itemId } of classes) {
+      if (!itemId || !versionId) continue;
       await tx.insert(scheduleItems).values({
         id: itemId,
         versionId,
@@ -125,11 +134,11 @@ export async function addSubject(
       entity: 'subjects',
       entityId: subjectId,
       beforeData: null,
-      afterData: { subjectCode: input.subjectCode, groups: input.groupIds.length, periods },
+      afterData: { subjectCode: input.subjectCode, groups: input.groupIds.length, classes: classes.length, periods },
     });
   });
   invalidateWorkspaceCache();
-  return { subjectId, offeringId, itemId };
+  return { subjectId, offeringIds: classes.map((c) => c.offeringId), itemIds: classes.flatMap((c) => (c.itemId ? [c.itemId] : [])) };
 }
 
 /**

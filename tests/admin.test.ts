@@ -21,6 +21,10 @@ describe('Admin: staff personal data and subjects', () => {
     const ok = { subjectCode: '20000-9999', subjectName: 'วิชาทดลอง', theoryHours: 1, practiceHours: 2, credits: 2, category: 'core', groupIds: ['g1'], staffId: 's1' };
     expect(NewSubjectSchema.safeParse(ok).success).toBe(true);
     expect(NewSubjectSchema.safeParse({ ...ok, theoryHours: 0, practiceHours: 0 }).success).toBe(false);
+    // A whole college (29+ groups) fits; groups study together unless asked to split.
+    const all = Array.from({ length: 29 }, (_, i) => `g${i}`);
+    expect(NewSubjectSchema.parse({ ...ok, groupIds: all }).separate).toBe(false);
+    expect(NewSubjectSchema.parse({ ...ok, groupIds: all, separate: true }).separate).toBe(true);
     expect(NewSubjectSchema.safeParse({ ...ok, groupIds: [] }).success).toBe(false);
   });
   it('masks phone numbers in lists (PDPA data minimisation)', () => {

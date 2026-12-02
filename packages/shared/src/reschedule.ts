@@ -200,3 +200,84 @@ export function placementProblem(ctx: RescheduleContext, itemId: string, day: nu
   if (roomId && !room) return 'ไม่พบห้องเรียนที่เลือก';
   return P.check(item, day, period, room);
 }
+
+export interface AutoPlacement {
+  itemId: string;
+  day: number;
+  period: number;
+  roomId: string | null;
+}
+
+/**
+ * Put unplaced (tray) blocks into the master timetable without touching anything already placed:
+ * longest blocks first, each in a slot with no teacher / group / room clash, inside open hours and off the
+ * lunch period, on a day the group may study and the teachers are available, the group's least busy day
+ * first. The room is a free one of the subject's room type when possible, smallest that fits, a shared
+ * hall only as a last resort. Blocks with no such slot are returned in `failed` (they stay in the tray).
+ */
+export function autoPlaceTray(
+  ctx: RescheduleContext,
+  itemIds?: readonly string[],
+): { placed: AutoPlacement[]; failed: string[] } {
+  const P = buildPlanner(ctx);
+  const only = itemIds ? new Set(itemIds) : null;
+  const tray = ctx.items
+    .filter((i) => i.status === 'unplaced_tray' && !i.isLocked && (!only || only.has(i.id)))
+    .sort((a, b) => b.duration - a.duration);
+  const days = [...new Set(ctx.timeSlots.flatMap((t) => t.openDays ?? []))].filter((d) => d <= 5).sort((a, b) => a - b);
+  const periods = [...new Set(ctx.timeSlots.map((t) => t.period))].sort((a, b) => a - b);
+  const groupById = new Map(ctx.studentGroups.map((g) => [g.id, g]));
+  const staffById = new Map(ctx.staff.map((s) => [s.id, s]));
+  const offeringById = new Map(ctx.offerings.map((o) => [o.id, o]));
+  const subjectById = new Map(ctx.subjects.map((s) => [s.id, s]));
+
+  // Periods each group already has per day, to spread new blocks over the week.
+  const load = new Map<string, number>();
+  const addLoad = (it: ScheduleItem, day: number) => {
+    for (const g of P.groupsOf.get(it.offeringId) ?? []) load.set(`${g}:${day}`, (load.get(`${g}:${day}`) ?? 0) + it.duration);
+  };
+  for (const it of P.placed) addLoad(it, it.dayOfWeek!);
+
+  const placed: AutoPlacement[] = [];
+  const failed: string[] = [];
+  for (const it of tray) {
+    const groups = P.groupsOf.get(it.offeringId) ?? [];
+    const teachers = P.teachersOf.get(it.id) ?? [];
+    const off = offeringById.get(it.offeringId);
+    const wantType = off?.roomTypeId ?? (off ? subjectById.get(off.subjectId)?.requiredRoomTypeId : null) ?? null;
+    const blockedFor = (slots: readonly { day: number; period: number }[] | null | undefined, day: number, start: number) =>
+      (slots ?? []).some((s) => s.day === day && s.period >= start && s.period < start + it.duration);
+    const fits = (day: number, start: number) =>
+      groups.every((g) => {
+        const grp = groupById.get(g);
+        return (!grp?.allowedDays?.length || grp.allowedDays.includes(day)) && !blockedFor(grp?.unavailableSlots, day, start);
+      }) && teachers.every((t) => !blockedFor(staffById.get(t)?.unavailableSlots, day, start));
+    const dayLoad = (day: number) => Math.max(0, ...groups.map((g) => load.get(`${g}:${day}`) ?? 0));
+    const slots = days
+      .flatMap((day) => periods.map((period) => ({ day, period })))
+      .filter((s) => fits(s.day, s.period))
+      .sort((a, b) => dayLoad(a.day) - dayLoad(b.day) || a.period - b.period || a.day - b.day);
+
+    let best: { day: number; period: number; room: Room | null; rank: number } | null = null;
+    for (const s of slots) {
+      if (P.check(it, s.day, s.period, null)) continue; // a teacher / group clash or outside the hours
+      const rooms = ctx.rooms
+        .filter((r) => !P.check(it, s.day, s.period, r))
+        .map((r) => ({ r, rank: (wantType && r.roomTypeId !== wantType ? 2 : 0) + (r.allowMultiGroup ? 1 : 0) }))
+        .sort((a, b) => a.rank - b.rank || a.r.capacity - b.r.capacity);
+      const room = rooms[0];
+      if (!room && ctx.rooms.length > 0) continue;
+      const rank = room?.rank ?? 0;
+      if (!best || rank < best.rank) best = { day: s.day, period: s.period, room: room?.r ?? null, rank };
+      if (rank === 0) break; // right room type, not a shared hall: take the first such slot
+    }
+    if (!best) {
+      failed.push(it.id);
+      continue;
+    }
+    P.occ.addItem(P.params(it, best.day, best.period, best.room));
+    addLoad(it, best.day);
+    placed.push({ itemId: it.id, day: best.day, period: best.period, roomId: best.room?.id ?? null });
+  }
+  return { placed, failed };
+}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BookPlus, Search } from 'lucide-react';
+import { BookPlus, Search, Wand2 } from 'lucide-react';
 import { ROOM_TYPE_LABELS_TH, roomTypeLabelTh } from '@ptc/shared';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { api, type NewSubject } from '../lib/api';
@@ -16,17 +16,32 @@ const blank = (): Omit<NewSubject, 'staffId'> & { staffId: string } => ({
   roomTypeId: null,
   roomTypeCode: null,
   groupIds: [],
+  separate: false,
   staffId: '',
 });
 
 /** Subjects of this term, and a form that adds one straight into the timetable's unplaced tray. */
-export function SubjectsPage({ profile, onNavigate, onAdded }: { profile: string; onNavigate: (tab: string) => void; onAdded: () => void }) {
+export function SubjectsPage({
+  profile,
+  canAutoPlace,
+  onNavigate,
+  onAdded,
+}: {
+  profile: string;
+  /** Admin: put new subjects into the timetable automatically. */
+  canAutoPlace: boolean;
+  onNavigate: (tab: string) => void;
+  onAdded: () => void;
+}) {
   const [data, setData] = useState<ScheduleWorkspacePayload | null>(() => api.getCachedScheduleLatest(profile));
   const [form, setForm] = useState(blank);
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+  /** Tray blocks of the subject just added (for "จัดลงตารางอัตโนมัติ"). */
+  const [justAdded, setJustAdded] = useState<string[]>([]);
+  const [placing, setPlacing] = useState(false);
   const load = (force = false) => api.scheduleLatest(profile, force).then(setData, (e) => setErr(e instanceof Error ? e.message : String(e)));
   useEffect(() => {
     void load();
@@ -59,8 +74,10 @@ export function SubjectsPage({ profile, onNavigate, onAdded }: { profile: string
     setErr('');
     setMsg('');
     try {
-      await api.addSubject({ ...form, subjectCode: form.subjectCode.trim(), subjectName: form.subjectName.trim() });
-      setMsg(`เพิ่ม ${form.subjectCode} ${form.subjectName} แล้ว — วิชานี้รออยู่ใน "ถาดคาบรอจัด" ของเมนูตารางเรียน`);
+      const added = await api.addSubject({ ...form, subjectCode: form.subjectCode.trim(), subjectName: form.subjectName.trim() });
+      setJustAdded(added.itemIds);
+      const blocks = form.separate ? form.groupIds.length : 1;
+      setMsg(`เพิ่ม ${form.subjectCode} ${form.subjectName} แล้ว — ${blocks > 1 ? `${blocks} บล็อก (กลุ่มละ 1)` : 'บล็อกนี้'}รออยู่ใน "ถาดคาบรอจัด" ของเมนูตารางเรียน`);
       setForm(blank());
       onAdded();
       await load(true);
@@ -68,6 +85,29 @@ export function SubjectsPage({ profile, onNavigate, onAdded }: { profile: string
       setErr(e2 instanceof Error ? e2.message : String(e2));
     } finally {
       setBusy(false);
+    }
+  };
+  const trayIds = c.items.filter((i) => i.status === 'unplaced_tray').map((i) => i.id);
+  /** Place blocks into free slots automatically (only these blocks; everything already placed stays put). */
+  const autoPlace = async (itemIds: string[] | undefined) => {
+    const versionId = data.version?.id;
+    if (!versionId) return setErr('ยังไม่มีตารางหลัก — จัดตารางอัตโนมัติก่อน');
+    setPlacing(true);
+    setErr('');
+    try {
+      const r = await api.autoPlace(versionId, itemIds);
+      setJustAdded([]);
+      setMsg(
+        r.placed.length === 0
+          ? 'ไม่มีช่องว่างที่ลงได้โดยไม่ชนกัน — วางเองได้จากถาดคาบรอจัดในหน้าตารางเรียน'
+          : `จัดลงตารางอัตโนมัติแล้ว ${r.placed.length} บล็อก${r.failed.length ? ` · ลงไม่ได้ ${r.failed.length} บล็อก (ยังอยู่ในถาดคาบรอจัด)` : ''}`,
+      );
+      onAdded();
+      await load(true);
+    } catch (e2) {
+      setErr(e2 instanceof Error ? e2.message : String(e2));
+    } finally {
+      setPlacing(false);
     }
   };
   const num = (key: 'theoryHours' | 'practiceHours' | 'credits', label: string, max: number) => (
@@ -89,15 +129,40 @@ export function SubjectsPage({ profile, onNavigate, onAdded }: { profile: string
     <div className="space-y-4">
       <div>
         <h1 className="text-2xl font-bold text-slate-900">รายวิชา</h1>
-        <p className="mt-1 text-sm text-slate-500">รายวิชาที่เปิดสอนภาคเรียนนี้ · เพิ่มรายวิชาใหม่แล้ววางลงตารางได้จากถาดคาบรอจัด</p>
+        <p className="mt-1 text-sm text-slate-500">รายวิชาที่เปิดสอนภาคเรียนนี้ · เพิ่มรายวิชาใหม่แล้วกดจัดลงตารางอัตโนมัติ หรือวางเองจากถาดคาบรอจัด</p>
       </div>
+      {canAutoPlace && trayIds.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gold-500 bg-gold-100 px-3 py-2 text-sm text-slate-800">
+          <span>มี {trayIds.length} บล็อกรอจัดในถาดคาบรอจัด</span>
+          <button
+            type="button"
+            disabled={placing}
+            onClick={() => void autoPlace(undefined)}
+            className="inline-flex items-center gap-1 rounded-md bg-indigo-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-indigo-800 disabled:opacity-50"
+          >
+            <Wand2 className="h-3.5 w-3.5" /> {placing ? 'กำลังจัด…' : 'จัดลงตารางอัตโนมัติทั้งหมด'}
+          </button>
+        </div>
+      )}
 
       {msg && !err && (
         <div className="anim-alert flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
           <span>✓ {msg}</span>
-          <button type="button" onClick={() => onNavigate('weekly')} className="rounded-md bg-emerald-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-800">
-            ไปวางลงตาราง
-          </button>
+          <span className="flex flex-wrap gap-1.5">
+            {canAutoPlace && justAdded.length > 0 && (
+              <button
+                type="button"
+                disabled={placing}
+                onClick={() => void autoPlace(justAdded)}
+                className="inline-flex items-center gap-1 rounded-md bg-indigo-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-indigo-800 disabled:opacity-50"
+              >
+                <Wand2 className="h-3.5 w-3.5" /> {placing ? 'กำลังจัด…' : 'จัดลงตารางอัตโนมัติ'}
+              </button>
+            )}
+            <button type="button" onClick={() => onNavigate('weekly')} className="rounded-md bg-emerald-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-800">
+              {justAdded.length > 0 ? 'ไปวางลงตารางเอง' : 'ไปดูตาราง'}
+            </button>
+          </span>
         </div>
       )}
       {err && <div className="anim-alert rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{err}</div>}
@@ -202,6 +267,19 @@ export function SubjectsPage({ profile, onNavigate, onAdded }: { profile: string
           </label>
           <fieldset className="text-sm">
             <legend className="font-medium text-slate-700">กลุ่มเรียน</legend>
+            <label className="mt-1 flex items-center gap-1.5 rounded-md border border-indigo-200 bg-indigo-50/60 px-2 py-1.5 text-xs font-semibold text-indigo-800">
+              <input
+                type="checkbox"
+                checked={c.studentGroups.length > 0 && form.groupIds.length === c.studentGroups.length}
+                ref={(el) => {
+                  if (el) el.indeterminate = form.groupIds.length > 0 && form.groupIds.length < c.studentGroups.length;
+                }}
+                onChange={(e) =>
+                  setForm({ ...form, groupIds: e.target.checked ? c.studentGroups.map((g) => g.id) : [], separate: e.target.checked ? true : form.separate })
+                }
+              />
+              ทุกกลุ่มเรียน ({c.studentGroups.length} กลุ่ม)
+            </label>
             <div className="mt-1 grid grid-cols-2 gap-1">
               {c.studentGroups.map((g) => (
                 <label key={g.id} className="flex items-center gap-1.5 rounded-md border border-slate-200 px-2 py-1 text-xs hover:bg-slate-50">
@@ -215,6 +293,19 @@ export function SubjectsPage({ profile, onNavigate, onAdded }: { profile: string
               ))}
             </div>
           </fieldset>
+          {form.groupIds.length > 1 && (
+            <fieldset className="space-y-1 text-xs">
+              <legend className="text-sm font-medium text-slate-700">เลือก {form.groupIds.length} กลุ่ม — จัดสอนแบบ</legend>
+              <label className="flex items-start gap-1.5">
+                <input type="radio" name="separate" checked={form.separate} onChange={() => setForm({ ...form, separate: true })} className="mt-0.5" />
+                <span>แยกสอนทีละกลุ่ม — แต่ละกลุ่มได้คาบของตัวเอง ({form.groupIds.length} บล็อก)</span>
+              </label>
+              <label className="flex items-start gap-1.5">
+                <input type="radio" name="separate" checked={!form.separate} onChange={() => setForm({ ...form, separate: false })} className="mt-0.5" />
+                <span>เรียนรวมกันในคาบเดียวกัน (1 บล็อก ห้องต้องจุนักเรียนทุกกลุ่ม)</span>
+              </label>
+            </fieldset>
+          )}
           <label className="block text-sm">
             <span className="font-medium text-slate-700">ครูผู้สอน</span>
             <select required value={form.staffId} onChange={(e) => setForm({ ...form, staffId: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2">
@@ -227,7 +318,7 @@ export function SubjectsPage({ profile, onNavigate, onAdded }: { profile: string
             </select>
           </label>
           <p className="text-[11px] text-slate-500">
-            ระบบสร้างบล็อก {form.theoryHours + form.practiceHours} คาบต่อสัปดาห์ไว้ในถาดคาบรอจัด แบ่งเป็นช่วงย่อยได้จากหน้าตารางเรียน
+            ระบบสร้าง{form.separate && form.groupIds.length > 1 ? ` ${form.groupIds.length} บล็อก บล็อกละ` : 'บล็อก'} {form.theoryHours + form.practiceHours} คาบต่อสัปดาห์ไว้ในถาดคาบรอจัด แบ่งเป็นช่วงย่อยได้จากหน้าตารางเรียน
           </p>
           <button type="submit" disabled={busy} className="w-full rounded-lg bg-indigo-700 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-800 disabled:opacity-50">
             {busy ? 'กำลังเพิ่ม…' : 'เพิ่มรายวิชา'}

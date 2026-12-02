@@ -4,6 +4,7 @@ import { desc, eq, inArray } from 'drizzle-orm';
 import type { RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import {
+  autoPlaceTray,
   BUILT_IN_PROFILES,
   CONSTRAINT_CATALOG,
   HOMEROOM_SUBJECT_CODE,
@@ -313,6 +314,7 @@ export function createApiRouter(): Router {
     adminOnly,
   );
   router.delete('/challenge/rules/:id', adminOnly);
+  router.post('/schedule/:versionId/auto-place', adminOnly);
   router.patch('/schedule/:versionId/items/:itemId', managers);
   router.post(
     ['/schedule/:versionId/items-batch', '/schedule/:versionId/items/:itemId/split', '/schedule/:versionId/items/:itemId/join', '/schedule/:versionId/items/:itemId/fix-options'],
@@ -698,6 +700,49 @@ export function createApiRouter(): Router {
       return;
     }
     await applyItemChanges(req, res, strParam(req.params.versionId), [{ itemId: strParam(req.params.itemId), patch: parsed.data }]);
+  });
+
+  // Put tray blocks (e.g. a subject just added) into the master timetable automatically, leaving every
+  // placed class where it is. A placement that would add a Hard violation is dropped (stays in the tray).
+  router.post('/schedule/:versionId/auto-place', async (req: Request, res: Response) => {
+    const parsed = z.object({ itemIds: z.array(z.string().min(1)).max(1000).optional() }).safeParse(req.body ?? {});
+    if (!parsed.success) return void res.status(400).json({ error: 'ข้อมูลไม่ถูกต้อง' });
+    const versionId = strParam(req.params.versionId);
+    try {
+      const ws = await loadContextFromDb({ versionId });
+      if (ws.activeVersion?.id !== versionId && !ws.versions.some((v) => v.id === versionId)) throw new Error('ไม่พบตารางเวอร์ชันนี้');
+      const { placed, failed } = autoPlaceTray(ws.ctx, parsed.data.itemIds);
+      const withPlaced = (ps: typeof placed) => {
+        const at = new Map(ps.map((p) => [p.itemId, p]));
+        return {
+          ...ws.ctx,
+          items: ws.ctx.items.map((i) => {
+            const p = at.get(i.id);
+            return p ? { ...i, dayOfWeek: p.day, startPeriod: p.period, roomId: p.roomId ?? i.roomId, status: 'scheduled' as const } : i;
+          }),
+        };
+      };
+      let hard = evaluateSchedule(ws.ctx, { includePassedExplanations: false }).hardCount;
+      const kept: typeof placed = [];
+      for (const p of placed) {
+        const h = evaluateSchedule(withPlaced([...kept, p]), { includePassedExplanations: false }).hardCount;
+        if (h <= hard) {
+          kept.push(p);
+          hard = h;
+        } else failed.push(p.itemId);
+      }
+      if (kept.length) {
+        await updateScheduleItemsAtomic({
+          versionId,
+          ctx: ws.ctx,
+          changes: kept.map((p) => ({ itemId: p.itemId, patch: { dayOfWeek: p.day, startPeriod: p.period, status: 'scheduled' as const, roomId: p.roomId } })),
+          updatedBy: req.user?.accountId ?? null,
+        });
+      }
+      res.json({ placed: kept, failed, hardCount: hard });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
   });
 
   // Move/swap/undo several items atomically: { changes: [{ itemId, dayOfWeek, startPeriod, status, ... }] }

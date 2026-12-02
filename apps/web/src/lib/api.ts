@@ -327,6 +327,8 @@ export interface NewSubject {
   /** Standard room type not yet in the database (e.g. dome): created on save. */
   roomTypeCode?: string | null;
   groupIds: string[];
+  /** Each group gets its own class instead of studying together. */
+  separate: boolean;
   staffId: string;
 }
 
@@ -388,7 +390,7 @@ export const api = {
   changeOwnPassword: (current: string, next: string) =>
     mutateRequest<{ ok: true }>('/api/auth/password', { method: 'POST', body: JSON.stringify({ current, next }) }, true),
   addSubject: (body: NewSubject) =>
-    mutateRequest<{ subjectId: string; offeringId: string; itemId: string | null }>('/api/subjects', { method: 'POST', body: JSON.stringify(body) }),
+    mutateRequest<{ subjectId: string; offeringIds: string[]; itemIds: string[] }>('/api/subjects', { method: 'POST', body: JSON.stringify(body) }),
   getCachedDashboard: (profile = 'competition') =>
     getCachedValue<DashboardData>(`/api/dashboard?profile=${encodeURIComponent(profile)}`),
   getCachedScheduleLatest: (profile = 'competition') =>
@@ -566,6 +568,12 @@ export const api = {
     mutateRequest<{ items: unknown[] }>(
       `/api/schedule/${encodeURIComponent(versionId)}/items-batch`,
       { method: 'POST', body: JSON.stringify({ changes }) },
+    ),
+  /** Put tray blocks (all, or `itemIds`) into the master timetable automatically; the rest stays put. */
+  autoPlace: (versionId: string, itemIds?: string[]) =>
+    mutateRequest<{ placed: Array<{ itemId: string; day: number; period: number; roomId: string | null }>; failed: string[]; hardCount: number }>(
+      `/api/schedule/${encodeURIComponent(versionId)}/auto-place`,
+      { method: 'POST', body: JSON.stringify(itemIds ? { itemIds } : {}) },
     ),
   /** Cut a class block into whole-period pieces (sizes add up to its length) or join it with its next piece. */
   splitItem: (versionId: string, itemId: string, sizes: number[]) =>

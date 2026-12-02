@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowRightLeft, BookOpen, CalendarClock, Check, ChevronLeft, ChevronRight, DoorOpen, Inbox, Link2, Lock, MoveRight, Plus, RotateCcw, Scissors, Send, Trash2, Unlock, X, XCircle, Eraser } from 'lucide-react';
+import { ArrowRightLeft, BookOpen, CalendarClock, Check, ChevronLeft, ChevronRight, DoorOpen, Inbox, Link2, Lock, MoveRight, Plus, RotateCcw, Scissors, Send, Trash2, Unlock, Wand2, X, XCircle, Eraser } from 'lucide-react';
 import {
   DAY_NAMES_TH,
   addDays,
@@ -1035,6 +1035,20 @@ export function WeeklyPage({
                 <Inbox className="h-4 w-4 text-gold-600" /> ถาดคาบรอจัด ({trayItems.length})
               </h2>
               <p className="mt-0.5 text-xs text-slate-500">คาบที่ยังไม่ได้ลงตารางหลัก — เลือกช่องที่ว่างเพื่อลง (มีผลทุกสัปดาห์)</p>
+              {role === 'admin' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    masterSave(`จัดคาบในถาด ${trayItems.length} บล็อกลงตารางอัตโนมัติ`, async () => {
+                      const r = await api.autoPlace(weekly.versionId);
+                      if (r.failed.length) throw new Error(`ลงอัตโนมัติได้ ${r.placed.length} บล็อก · ลงไม่ได้ ${r.failed.length} บล็อก (ไม่มีช่องว่างที่ไม่ชนกัน — วางเองหรือย้ายคาบอื่นออกก่อน)`);
+                    })
+                  }
+                  className="mt-2 inline-flex items-center gap-1 rounded-md bg-indigo-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-indigo-800"
+                >
+                  <Wand2 className="h-3.5 w-3.5" /> จัดลงตารางอัตโนมัติทั้งหมด
+                </button>
+              )}
               <ul className="mt-2 space-y-1.5 text-xs">
                 {trayItems.map((it) => {
                   const open = trayPickId === it.id;
