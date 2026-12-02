@@ -118,12 +118,24 @@ export type RequestChange =
   | { kind: 'swap_week'; a: Dated; b: Dated }
   | { kind: 'move_permanent'; itemId: string; day: number; period: number; roomId?: string | null }
   | { kind: 'delete_offering'; offeringId: string };
+export interface WeekActivity {
+  id: string;
+  name: string;
+  date: string;
+  startPeriod: number;
+  duration: number;
+  groupIds: string[];
+  roomId: string | null;
+  note: string | null;
+}
 export interface WeeklyData {
   versionId: string;
   termStart: string;
   exceptions: ScheduleException[];
   requests: ChangeRequest[];
   lessonPlans: Array<{ subjectCode: string; weekNo: number; unit: string }>;
+  /** One-week activities (e.g. ประชุมสี) that pull classes of their groups out of their slot that week. */
+  activities: WeekActivity[];
 }
 
 function authScopeKey(): string {
@@ -542,6 +554,9 @@ export const api = {
   weeklyData: () => rawRequest<WeeklyData>('/api/weekly/data'),
   setDatedSlot: (itemId: string, date: string, to: { date: string; period: number } | null, roomId?: string | null) =>
     mutateRequest<{ ok: true }>('/api/weekly/exceptions', { method: 'POST', body: JSON.stringify({ itemId, date, to, roomId }) }, true),
+  createWeekActivity: (body: Omit<WeekActivity, 'id' | 'roomId' | 'note'> & { roomId: string | null; note: string }) =>
+    mutateRequest<{ ok: true; id: string; displaced: number }>('/api/weekly/activities', { method: 'POST', body: JSON.stringify(body) }, true),
+  deleteWeekActivity: (id: string) => mutateRequest<{ ok: true }>(`/api/weekly/activities/${encodeURIComponent(id)}`, { method: 'DELETE' }, true),
   /** Delete one dated class for its week only (shown struck through; nothing owed). */
   removeDated: (itemId: string, date: string) =>
     mutateRequest<{ ok: true }>('/api/weekly/exceptions', { method: 'POST', body: JSON.stringify({ itemId, date, to: null, remove: true }) }, true),

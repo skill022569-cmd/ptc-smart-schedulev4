@@ -51,6 +51,20 @@ const ensureTables = () =>
           ? pool.query("ALTER TABLE schedule_exceptions MODIFY COLUMN action ENUM('substitute','room_change','makeup','cancel','removed') NOT NULL")
           : null,
       ),
+    // One-week activities (e.g. ประชุมสี): classes of their groups in that slot are pulled out for that week only.
+    pool.query(`CREATE TABLE IF NOT EXISTS week_activities (
+      id VARCHAR(36) NOT NULL PRIMARY KEY,
+      version_id VARCHAR(60) NOT NULL,
+      name VARCHAR(150) NOT NULL,
+      activity_date VARCHAR(10) NOT NULL,
+      start_period INT NOT NULL,
+      duration INT NOT NULL,
+      group_ids JSON NOT NULL,
+      room_id VARCHAR(36) NULL,
+      note VARCHAR(300) NULL,
+      created_by VARCHAR(60) NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    ) DEFAULT CHARSET=utf8mb4`),
     pool.query(`CREATE TABLE IF NOT EXISTS lesson_plans (
       subject_code VARCHAR(30) NOT NULL,
       week_no INT NOT NULL,
@@ -62,14 +76,43 @@ const ensureTables = () =>
     throw e;
   }));
 
+export interface WeekActivity {
+  id: string;
+  name: string;
+  date: string;
+  startPeriod: number;
+  duration: number;
+  groupIds: string[];
+  roomId: string | null;
+  note: string | null;
+}
+
 async function loadWeekState() {
+  await ensureTables();
   const ws = await loadContextFromDb({});
   const versionId = ws.activeVersion?.id;
   if (!versionId) throw Object.assign(new Error('ยังไม่มีตารางหลักที่เผยแพร่'), { status: 400 });
-  const rows = await db.select().from(scheduleExceptions).where(eq(scheduleExceptions.versionId, versionId));
+  const [rows, [actRows]] = await Promise.all([
+    db.select().from(scheduleExceptions).where(eq(scheduleExceptions.versionId, versionId)),
+    pool.query<RowDataPacket[]>('SELECT * FROM week_activities WHERE version_id = ? ORDER BY activity_date, start_period', [versionId]),
+  ]);
   const exceptions = rows as unknown as ScheduleException[];
-  return { ws, ctx: ws.ctx, versionId, exceptions };
+  const activities: WeekActivity[] = actRows.map((r) => ({
+    id: String(r.id),
+    name: String(r.name),
+    date: String(r.activity_date),
+    startPeriod: Number(r.start_period),
+    duration: Number(r.duration),
+    groupIds: typeof r.group_ids === 'string' ? JSON.parse(r.group_ids) : r.group_ids,
+    roomId: r.room_id ?? null,
+    note: r.note ?? null,
+  }));
+  return { ws, ctx: ws.ctx, versionId, exceptions, activities };
 }
+
+/** The one-week activity that takes `date` periods [start, start+duration) from any of `groupIds`, if one does. */
+const activityOver = (s: { activities: WeekActivity[] }, groupIds: string[], date: string, start: number, duration: number) =>
+  s.activities.find((a) => a.date === date && a.startPeriod < start + duration && start < a.startPeriod + a.duration && a.groupIds.some((g) => groupIds.includes(g)));
 
 type State = Awaited<ReturnType<typeof loadWeekState>>;
 /** The class as it belongs to its original date (listed in that week even if moved/made up elsewhere). */
@@ -86,6 +129,8 @@ async function putException(
   roomId: string | null = null,
   masterPeriod: number | null = null,
   remove = false,
+  /** One-week activity that pulled this class out (set on its cancel exceptions, so deleting it restores them). */
+  activityId: string | null = null,
 ) {
   // Same date & period with another room = a room change for that day only.
   const roomOnly = !!slot && !!roomId && slot.date === date && slot.period === masterPeriod;
@@ -95,7 +140,7 @@ async function putException(
   await tx.insert(scheduleExceptions).values({
     id: randomUUID(),
     versionId,
-    issueId: null,
+    issueId: activityId,
     itemId,
     exceptionDate: date,
     action: remove ? 'removed' : roomOnly ? 'room_change' : slot ? 'makeup' : 'cancel',
@@ -131,11 +176,16 @@ async function applyDatedMove(
   if (!occ) throw new Error('ไม่พบคาบเรียนนี้ในวันที่ระบุ');
   if (occ.item.isLocked) throw new Error('คาบนี้ถูกล็อกไว้ ย้ายหรืองดไม่ได้');
   if (to) {
+    const groups = s.ctx.offeringGroups.filter((og) => og.offeringId === occ.item.offeringId).map((og) => og.groupId);
+    const act = activityOver(s, groups, to.date, to.period, occ.item.duration);
+    if (act) throw new Error(`ช่วงนี้มีกิจกรรม "${act.name}" ของกลุ่มเรียนนี้`);
     const others = s.exceptions.filter((e) => !(e.itemId === itemId && e.exceptionDate === date));
     const problem = datedPlacementProblem(s.ctx, others, occ, to.date, to.period, roomId);
     if (problem) throw new Error(problem);
   }
-  if (!dryRun) await db.transaction((tx) => putException(tx, s.versionId, itemId, date, remove ? null : to, roomId, occ.item.startPeriod, remove));
+  // A class pulled out by a one-week activity stays linked to it when made up, so deleting the activity restores it.
+  const fromActivity = occ.exception?.issueId && s.activities.some((x) => x.id === occ.exception!.issueId) ? occ.exception.issueId : null;
+  if (!dryRun) await db.transaction((tx) => putException(tx, s.versionId, itemId, date, remove ? null : to, roomId, occ.item.startPeriod, remove, fromActivity));
 }
 
 /** Apply a same-week swap of two dated classes after checking both sides are free. */
@@ -192,6 +242,7 @@ export function registerWeeklyRoutes(router: Router, strParam: (v: string | stri
           decidedAt: r.decided_at ? new Date(r.decided_at).toISOString() : null,
         })),
         lessonPlans: planRows.map((r) => ({ subjectCode: r.subject_code, weekNo: Number(r.week_no), unit: r.unit })),
+        activities: s.activities,
       });
     } catch (e) {
       fail(res, e);
@@ -234,6 +285,9 @@ export function registerWeeklyRoutes(router: Router, strParam: (v: string | stri
       const s = await loadWeekState();
       const occ = occurrenceOf(s, itemId, date);
       if (!occ) throw new Error('ไม่พบคาบเรียนนี้ในวันที่ระบุ');
+      const groups = s.ctx.offeringGroups.filter((og) => og.offeringId === occ.item.offeringId).map((og) => og.groupId);
+      const act = activityOver(s, groups, occ.originalDate, occ.item.startPeriod!, occ.item.duration);
+      if (act) throw new Error(`คืนตามตารางหลักไม่ได้: ช่วงนี้มีกิจกรรม "${act.name}" — ลบกิจกรรมเพื่อคืนทุกคาบ หรือลงชดเชยช่องอื่น`);
       // Restoring must not collide with what now sits in the original slot. If a class that was itself
       // moved (e.g. the other half of a swap) sits there, restore it too — all in one go.
       const restore = [occ];
@@ -385,6 +439,72 @@ export function registerWeeklyRoutes(router: Router, strParam: (v: string | stri
     if (req.user?.role !== 'admin') return void deny(res, 'เฉพาะผู้ดูแลระบบลบวิชาได้ทันที — บัญชีอื่นโปรดส่งคำขอลบพร้อมเหตุผล');
     try {
       res.json({ ok: true, ...(await deleteOffering(strParam(req.params.id), req.user.accountId)) });
+    } catch (e) {
+      fail(res, e);
+    }
+  });
+
+  // One-week activity (e.g. ประชุมสี): every class of its groups in that slot is pulled out for that week only
+  // (owed, shown struck through as waiting to be placed). The next week is normal; deleting it restores them.
+  router.post('/weekly/activities', async (req: Request, res: Response) => {
+    if (!isManager(req)) return void deny(res, 'เฉพาะผู้ดูแลระบบหรือฝ่ายวิชาการเท่านั้นที่เพิ่มกิจกรรมได้');
+    const parsed = z
+      .object({
+        name: z.string().trim().min(2, 'กรอกชื่อกิจกรรม').max(150),
+        date: ISO,
+        startPeriod: z.number().int().min(1).max(12),
+        duration: z.number().int().min(1).max(12),
+        groupIds: z.array(z.string().min(1)).max(500).default([]),
+        roomId: z.string().min(1).nullable().optional(),
+        note: z.string().trim().max(300).optional(),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) return void res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'ข้อมูลกิจกรรมไม่ถูกต้อง' });
+    const a = parsed.data;
+    try {
+      const s = await loadWeekState();
+      const groupIds = a.groupIds.length ? a.groupIds : s.ctx.studentGroups.map((g) => g.id);
+      if (groupIds.some((g) => !s.ctx.studentGroups.some((x) => x.id === g))) throw new Error('ไม่พบกลุ่มเรียนที่เลือก');
+      if (a.roomId && !s.ctx.rooms.some((r) => r.id === a.roomId)) throw new Error('ไม่พบสถานที่ที่เลือก');
+      for (let p = a.startPeriod; p < a.startPeriod + a.duration; p++) {
+        if (!s.ctx.timeSlots.some((t) => t.period === p)) throw new Error(`ไม่มีคาบ ${p} ในตาราง`);
+      }
+      const clash = activityOver(s, groupIds, a.date, a.startPeriod, a.duration);
+      if (clash) throw new Error(`ช่วงนี้มีกิจกรรม "${clash.name}" อยู่แล้ว`);
+      const wanted = new Set(groupIds);
+      const end = a.startPeriod + a.duration;
+      const hit = weekOccurrences(s.ctx.items, s.ctx.itemTeachers, s.exceptions, mondayOf(a.date)).filter(
+        (o) =>
+          o.date === a.date &&
+          o.period! < end &&
+          a.startPeriod < o.period! + o.item.duration &&
+          s.ctx.offeringGroups.some((og) => og.offeringId === o.item.offeringId && wanted.has(og.groupId)),
+      );
+      const id = randomUUID();
+      await pool.query(
+        'INSERT INTO week_activities (id, version_id, name, activity_date, start_period, duration, group_ids, room_id, note, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [id, s.versionId, a.name, a.date, a.startPeriod, a.duration, JSON.stringify(groupIds), a.roomId ?? null, a.note || null, (req.user?.username ?? '').slice(0, 60)],
+      );
+      await db.transaction(async (tx) => {
+        for (const o of hit) await putException(tx, s.versionId, o.item.id, o.originalDate, null, null, null, false, id);
+      });
+      res.json({ ok: true, id, displaced: hit.length });
+    } catch (e) {
+      fail(res, e);
+    }
+  });
+
+  router.delete('/weekly/activities/:id', async (req: Request, res: Response) => {
+    if (!isManager(req)) return void deny(res, 'เฉพาะผู้ดูแลระบบหรือฝ่ายวิชาการเท่านั้นที่ลบกิจกรรมได้');
+    const id = strParam(req.params.id);
+    try {
+      await ensureTables();
+      const [[row]] = await pool.query<RowDataPacket[]>('SELECT id FROM week_activities WHERE id = ?', [id]);
+      if (!row) throw Object.assign(new Error('ไม่พบกิจกรรมนี้'), { status: 404 });
+      // Every class it pulled out goes back to its usual slot (including any makeup set for it meanwhile).
+      const restored = await db.delete(scheduleExceptions).where(eq(scheduleExceptions.issueId, id));
+      await pool.query('DELETE FROM week_activities WHERE id = ?', [id]);
+      res.json({ ok: true, restored: (restored as unknown as [{ affectedRows?: number }])[0]?.affectedRows ?? null });
     } catch (e) {
       fail(res, e);
     }

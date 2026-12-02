@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowRightLeft, BookOpen, CalendarClock, Check, ChevronLeft, ChevronRight, DoorOpen, Inbox, Link2, Lock, MoveRight, Plus, RotateCcw, Scissors, Send, Trash2, Unlock, Wand2, X, XCircle, Eraser } from 'lucide-react';
+import { ArrowRightLeft, BookOpen, CalendarClock, Check, ChevronLeft, ChevronRight, DoorOpen, Inbox, Link2, Lock, MoveRight, Plus, RotateCcw, Scissors, Send, Trash2, Unlock, Wand2, X, XCircle, Eraser, Flag } from 'lucide-react';
 import {
   DAY_NAMES_TH,
   addDays,
@@ -21,7 +21,7 @@ import {
 } from '@ptc/shared';
 import { KIND_CARD, KindBadge, KindLegend } from '../components/LearningKind';
 import { PageSkeleton } from '../components/PageSkeleton';
-import { api, getDemoStaff, setDemoStaff, type RequestChange, type WeeklyData } from '../lib/api';
+import { api, getDemoStaff, setDemoStaff, type RequestChange, type WeekActivity, type WeeklyData } from '../lib/api';
 import { DAY_SHORT, REQUEST_STATUS, describeRequest, thDate } from '../lib/requests';
 import type { ScheduleWorkspacePayload } from '../types/ui';
 
@@ -66,6 +66,8 @@ export function WeeklyPage({
   /** Choosing a room for a move (or a room change in place); permanent = master timetable. */
   const [roomPick, setRoomPick] = useState<{ date: string; day: number; period: number; rooms: RoomChoice[]; permanent: boolean } | null>(null);
   const [newRoom, setNewRoom] = useState<{ code: string; capacity: string; shared: boolean } | null>(null);
+  /** The "เพิ่มกิจกรรมเฉพาะสัปดาห์" form (one-week activity that pulls classes out of its slot). */
+  const [actForm, setActForm] = useState<{ name: string; date: string; start: string; duration: string; all: boolean; groupIds: string[]; roomId: string; note: string } | null>(null);
   /** A teacher's request waiting for its reason before it is sent. */
   const [asking, setAsking] = useState<{ label: string; change: RequestChange } | null>(null);
   const [reason, setReason] = useState('');
@@ -161,7 +163,33 @@ export function WeeklyPage({
   const awayHere = occs.filter((o) => inView(o) && inWeek(o.originalDate) && !inWeek(o.date));
   const owed = owedAll.filter(inView);
   const selected = selectedId ? (occs.find((o) => o.id === selectedId) ?? null) : null;
-  const moveAt = new Map((plan?.moves ?? []).map((m) => [`${m.day}:${m.period}`, m]));
+  /** One-week activities this view shows: the group's own, or the room's. */
+  const activities = weekly.activities ?? [];
+  const actsAt = (date: string, period: number) =>
+    activities.filter(
+      (a) =>
+        a.date === date &&
+        a.startPeriod <= period &&
+        period < a.startPeriod + a.duration &&
+        (view === 'group' ? a.groupIds.includes(target) : view === 'room' ? a.roomId === target : false),
+    );
+  const actOf = (o: Occurrence) => (o.exception?.issueId ? activities.find((a) => a.id === o.exception!.issueId) : undefined);
+  // A cell taken by an activity of the class's groups cannot receive it that week.
+  const moving = placing ?? selected;
+  const blockedBy = (day: number, period: number) => {
+    if (!moving) return undefined;
+    const date = addDays(weekStart, day - 1);
+    const groups = groupsOf(moving);
+    return activities.find(
+      (a) => a.date === date && a.startPeriod < period + moving.item.duration && period < a.startPeriod + a.duration && a.groupIds.some((g) => groups.includes(g)),
+    );
+  };
+  const moveAt = new Map(
+    (plan?.moves ?? []).map((m) => {
+      const act = blockedBy(m.day, m.period);
+      return [`${m.day}:${m.period}`, act ? { ...m, ok: false, altRooms: undefined, reason: `ช่วงนี้มีกิจกรรม "${act.name}"` } : m];
+    }),
+  );
   const swapWith = new Map((plan?.swaps ?? []).map((s) => [s.otherItemId, s]));
   const periods = [...ctx.timeSlots].sort((a, b) => a.period - b.period);
   const lunch = view === 'group' ? maps.group.get(target)?.lunchPeriod : undefined;
@@ -236,6 +264,32 @@ export function WeeklyPage({
     void run(`งดสอน ${subjectOf(o)?.subjectCode ?? ''} ${slotText(o.date, o.period)} → บันทึกเป็นคาบค้างสอน`, () =>
       api.setDatedSlot(o.item.id, o.originalDate, null),
     );
+  };
+  const saveActivity = () => {
+    if (!actForm) return;
+    const f = actForm;
+    const groupIds = f.all ? [] : f.groupIds;
+    if (!f.all && groupIds.length === 0) return setErr('เลือกกลุ่มเรียนอย่างน้อย 1 กลุ่ม');
+    setActForm(null);
+    void run(`เพิ่มกิจกรรม "${f.name.trim()}" ${slotText(f.date, Number(f.start))} แล้ว`, async () => {
+      const r = await api.createWeekActivity({
+        name: f.name.trim(),
+        date: f.date,
+        startPeriod: Number(f.start),
+        duration: Number(f.duration),
+        groupIds,
+        roomId: f.roomId || null,
+        note: f.note.trim(),
+      });
+      setMsg(
+        `เพิ่มกิจกรรม "${f.name.trim()}" แล้ว — ดึงคาบเรียนที่ตรงกัน ${r.displaced} คาบออกเป็น "รอจัดลงคาบ" เฉพาะสัปดาห์นี้ (ลงชดเชยได้จากรายการคาบค้าง · สัปดาห์ถัดไปเรียนตามปกติ)`,
+      );
+    });
+  };
+  const removeActivity = (a: WeekActivity) => {
+    if (!isAdmin) return;
+    if (!window.confirm(`ลบกิจกรรม "${a.name}" (${slotText(a.date, a.startPeriod)})?` + String.fromCharCode(10) + 'คาบเรียนที่ถูกดึงออกจะกลับไปเรียนตามเวลาเดิมทั้งหมด')) return;
+    void run(`ลบกิจกรรม "${a.name}" แล้ว — คาบเรียนเดิมกลับเข้าที่เดิม`, () => api.deleteWeekActivity(a.id));
   };
   /** Delete this one class for this week only: struck through in its cell, nothing owed. */
   const removeOne = (o: Occurrence) => {
@@ -544,6 +598,26 @@ export function WeeklyPage({
             </option>
           ))}
         </select>
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() =>
+              setActForm({
+                name: '',
+                date: inWeek(today) ? today : weekStart,
+                start: String(periods.at(-1)?.period ?? 1),
+                duration: '1',
+                all: true,
+                groupIds: [],
+                roomId: ctx.rooms.find((r) => r.allowMultiGroup)?.id ?? '',
+                note: '',
+              })
+            }
+            className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-violet-300 bg-violet-50 px-3 py-2 text-sm font-semibold text-violet-800 hover:bg-violet-100"
+          >
+            <Flag className="h-4 w-4" /> เพิ่มกิจกรรมเฉพาะสัปดาห์
+          </button>
+        )}
         {role === 'teacher' && !jwtStaffId && (
           <label className="ml-auto flex items-center gap-2 text-xs text-slate-600">
             ใช้งานในนามครู
@@ -644,6 +718,27 @@ export function WeeklyPage({
                           className={`h-16 min-w-28 border border-slate-200 p-1 align-top ${tone}`}
                         >
                           <div className="flex h-full flex-col gap-1">
+                            {actsAt(date, period).map((a) => (
+                              <button
+                                key={`act-${a.id}`}
+                                type="button"
+                                disabled={!isAdmin}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  removeActivity(a);
+                                }}
+                                title={isAdmin ? 'คลิกเพื่อลบกิจกรรมและคืนคาบเรียนเดิม' : a.note ?? a.name}
+                                className="anim-fade flex min-h-12 flex-1 flex-col items-center justify-center rounded-md border border-violet-300 bg-violet-50 px-2 py-1 text-center text-[11px] leading-snug text-violet-900"
+                              >
+                                <span className="inline-flex items-center gap-1 font-bold">
+                                  <Flag className="h-3 w-3" /> {a.name}
+                                </span>
+                                <span className="text-[10px] text-violet-700">
+                                  กิจกรรมเฉพาะสัปดาห์ · {a.groupIds.length === ctx.studentGroups.length ? 'ทุกกลุ่มเรียน' : `${a.groupIds.length} กลุ่ม`}
+                                  {a.roomId ? ` · ${roomLabel(a.roomId)}` : ''}
+                                </span>
+                              </button>
+                            ))}
                             {away.map((o) => (
                               <button
                                 key={`away-${o.id}`}
@@ -654,7 +749,7 @@ export function WeeklyPage({
                                   setPlacingId(null);
                                   setSelectedId(o.id);
                                 }}
-                                title={o.date ? `ย้ายไป ${slotText(o.date, o.period)}` : o.kind === 'removed' ? 'ลบคาบนี้ในสัปดาห์นี้' : 'งดสอน — รอสอนชดเชย'}
+                                title={o.date ? `ย้ายไป ${slotText(o.date, o.period)}` : o.kind === 'removed' ? 'ลบคาบนี้ในสัปดาห์นี้' : actOf(o) ? `ติดกิจกรรม ${actOf(o)!.name} — รอจัดลงคาบ` : 'งดสอน — รอสอนชดเชย'}
                                 className={`anim-fade flex min-h-12 flex-1 flex-col items-center justify-center rounded-md border border-dashed px-2 py-1 text-center text-[11px] leading-snug transition ${
                                   o.id === selectedId ? 'border-indigo-500 bg-indigo-50/60' : 'border-slate-300 bg-slate-50/80 hover:bg-slate-100'
                                 }`}
@@ -663,7 +758,7 @@ export function WeeklyPage({
                                   {subjectOf(o)?.subjectCode} {subjectOf(o)?.subjectName}
                                 </span>
                                 <span className={`mt-0.5 rounded px-1.5 text-[10px] font-semibold ${o.date ? 'bg-sky-50 text-sky-700' : o.kind === 'removed' ? 'bg-slate-200 text-slate-600' : 'bg-rose-50 text-rose-600'}`}>
-                                  {o.date ? `ย้ายไป ${slotText(o.date, o.period)}` : o.kind === 'removed' ? 'ลบคาบแล้ว (สัปดาห์นี้)' : 'งดสอน · รอสอนชดเชย'}
+                                  {o.date ? `ย้ายไป ${slotText(o.date, o.period)}` : o.kind === 'removed' ? 'ลบคาบแล้ว (สัปดาห์นี้)' : actOf(o) ? `ติดกิจกรรม ${actOf(o)!.name} · รอจัดลงคาบ` : 'งดสอน · รอสอนชดเชย'}
                                 </span>
                               </button>
                             ))}
@@ -1138,7 +1233,7 @@ export function WeeklyPage({
               <ul className="mt-2 space-y-1 text-xs text-slate-600">
                 {awayHere.map((o) => (
                   <li key={o.id} className="rounded bg-slate-50 px-2 py-1">
-                    {subjectOf(o)?.subjectCode} ({DAY_SHORT[dayOfWeekOf(o.originalDate)]} คาบ {o.item.startPeriod}) → {o.date ? slotText(o.date, o.period) : o.kind === 'removed' ? 'ลบคาบ (ไม่ต้องชดเชย)' : 'งดสอน (ค้างสอน)'}
+                    {subjectOf(o)?.subjectCode} ({DAY_SHORT[dayOfWeekOf(o.originalDate)]} คาบ {o.item.startPeriod}) → {o.date ? slotText(o.date, o.period) : o.kind === 'removed' ? 'ลบคาบ (ไม่ต้องชดเชย)' : actOf(o) ? `ติดกิจกรรม ${actOf(o)!.name} (รอจัดลงคาบ)` : 'งดสอน (ค้างสอน)'}
                   </li>
                 ))}
               </ul>
@@ -1146,6 +1241,121 @@ export function WeeklyPage({
           )}
         </aside>
       </div>
+
+      {actForm && (
+        <div className="anim-fade fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true" aria-labelledby="act-title">
+          <form
+            className="anim-pop max-h-[90vh] w-full max-w-lg space-y-3 overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl"
+            onSubmit={(e) => {
+              e.preventDefault();
+              saveActivity();
+            }}
+          >
+            <div className="flex items-start justify-between">
+              <div>
+                <h2 id="act-title" className="flex items-center gap-1.5 text-lg font-bold text-slate-900">
+                  <Flag className="h-5 w-5 text-violet-700" /> เพิ่มกิจกรรมเฉพาะสัปดาห์
+                </h2>
+                <p className="text-xs text-slate-500">
+                  คาบเรียนของกลุ่มที่เลือกในช่วงนี้จะถูกดึงออกเป็น "รอจัดลงคาบ" เฉพาะสัปดาห์นี้ · สัปดาห์ถัดไปเรียนตามปกติ · ลบกิจกรรมเมื่อไรคาบเดิมกลับที่เดิม
+                </p>
+              </div>
+              <button type="button" onClick={() => setActForm(null)} className="rounded p-1 text-slate-400 hover:bg-slate-100" aria-label="ปิด">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <label className="block text-sm">
+              <span className="font-medium text-slate-700">ชื่อกิจกรรม</span>
+              <input required minLength={2} maxLength={150} value={actForm.name} onChange={(e) => setActForm({ ...actForm, name: e.target.value })} placeholder="เช่น ประชุมสี" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              <label className="block text-sm">
+                <span className="font-medium text-slate-700">วัน</span>
+                <select value={actForm.date} onChange={(e) => setActForm({ ...actForm, date: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-2">
+                  {days.map((d) => {
+                    const iso = addDays(weekStart, d - 1);
+                    return (
+                      <option key={iso} value={iso}>
+                        {DAY_SHORT[d]} {thDate(iso)}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+              <label className="block text-sm">
+                <span className="font-medium text-slate-700">เริ่มคาบ</span>
+                <select value={actForm.start} onChange={(e) => setActForm({ ...actForm, start: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-2">
+                  {periods.map((t) => (
+                    <option key={t.period} value={t.period}>
+                      คาบ {t.period} ({t.startTime.slice(0, 5)})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block text-sm">
+                <span className="font-medium text-slate-700">จำนวนคาบ</span>
+                <select value={actForm.duration} onChange={(e) => setActForm({ ...actForm, duration: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-2">
+                  {periods
+                    .filter((t) => t.period >= Number(actForm.start))
+                    .map((t, i) => (
+                      <option key={t.period} value={i + 1}>
+                        {i + 1} คาบ
+                      </option>
+                    ))}
+                </select>
+              </label>
+            </div>
+            <fieldset className="text-sm">
+              <legend className="font-medium text-slate-700">กลุ่มเรียน</legend>
+              <label className="mt-1 flex items-center gap-1.5 rounded-md border border-violet-200 bg-violet-50 px-2 py-1.5 text-xs font-semibold text-violet-800">
+                <input type="checkbox" checked={actForm.all} onChange={(e) => setActForm({ ...actForm, all: e.target.checked })} />
+                ทุกกลุ่มเรียน ({ctx.studentGroups.length} กลุ่ม) — เรียนพร้อมกันทุกห้อง
+              </label>
+              {!actForm.all && (
+                <div className="mt-1 grid max-h-40 grid-cols-2 gap-1 overflow-y-auto">
+                  {ctx.studentGroups.map((g) => (
+                    <label key={g.id} className="flex items-center gap-1.5 rounded-md border border-slate-200 px-2 py-1 text-xs">
+                      <input
+                        type="checkbox"
+                        checked={actForm.groupIds.includes(g.id)}
+                        onChange={(e) =>
+                          setActForm({ ...actForm, groupIds: e.target.checked ? [...actForm.groupIds, g.id] : actForm.groupIds.filter((x) => x !== g.id) })
+                        }
+                      />
+                      {g.groupCode}
+                    </label>
+                  ))}
+                </div>
+              )}
+            </fieldset>
+            <label className="block text-sm">
+              <span className="font-medium text-slate-700">สถานที่ (ไม่บังคับ)</span>
+              <select value={actForm.roomId} onChange={(e) => setActForm({ ...actForm, roomId: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2">
+                <option value="">— ไม่ระบุ —</option>
+                {[...ctx.rooms]
+                  .sort((a, b) => Number(Boolean(b.allowMultiGroup)) - Number(Boolean(a.allowMultiGroup)) || b.capacity - a.capacity)
+                  .map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {roomLabel(r.id)} · จุ {r.capacity} คน
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label className="block text-sm">
+              <span className="font-medium text-slate-700">หมายเหตุ</span>
+              <input maxLength={300} value={actForm.note} onChange={(e) => setActForm({ ...actForm, note: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+            </label>
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setActForm(null)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                ยกเลิก
+              </button>
+              <button type="submit" className="rounded-lg bg-violet-700 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-800">
+                เพิ่มกิจกรรม
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {roomPick && selected && (
         <div className="anim-fade fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true" aria-label="เลือกห้องเรียน">
