@@ -793,7 +793,7 @@ export function WeeklyPage({
                                   {(() => {
                                     const n = maps.off.get(o.item.offeringId)?.splitPattern?.length ?? 1;
                                     return n > 1 ? (
-                                      <span className="mb-0.5 rounded bg-white/85 px-1 text-[10px] font-bold text-indigo-800" title="ช่วงของวิชานี้ในสัปดาห์">
+                                      <span className="mb-0.5 rounded bg-indigo-100 px-1 text-[10px] font-bold text-indigo-800" title="ช่วงของวิชานี้ในสัปดาห์">
                                         ช่วง {o.item.segmentIndex + 1}/{n}
                                       </span>
                                     ) : null;

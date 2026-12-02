@@ -155,7 +155,7 @@ export function StaffPage({
             <article
               key={s.id}
               className={`flex flex-col rounded-xl border p-4 transition hover:-translate-y-0.5 hover:shadow-md ${
-                s.exec ? 'border-gold-300 bg-gradient-to-b from-gold-100 to-white' : 'border-slate-200 bg-white'
+                s.exec ? 'border-gold-300 bg-gradient-to-b from-gold-100 to-[var(--app-card,#fff)]' : 'border-slate-200 bg-white'
               }`}
             >
               <div className="flex gap-3">

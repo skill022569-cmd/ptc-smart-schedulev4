@@ -14,11 +14,9 @@ import {
   Sun,
   KeyRound,
   UserCog,
-  Activity,
   Calendar,
   CalendarDays,
   ClipboardCheck,
-  Database,
   FileSpreadsheet,
   Eye,
   LayoutDashboard,
@@ -30,6 +28,7 @@ import {
 } from 'lucide-react';
 import type { AccountRole } from '@ptc/shared';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { BoardClock } from './components/BoardClock';
 import { PageSkeleton } from './components/PageSkeleton';
 import { api, getDemoRole, getDemoStaff, getStoredToken, invalidateApiCache, setDemoRole, setStoredToken } from './lib/api';
 import { DashboardPage } from './pages/DashboardPage';
@@ -334,18 +333,18 @@ export function App() {
         onFocus={() => api.prefetchTab(item.id, profile)}
         onClick={() => navigate(item.id)}
         aria-current={active ? 'page' : undefined}
-        className={`group flex w-full items-center gap-2.5 rounded-md border-l-4 px-3 py-2.5 text-left text-sm font-medium transition-colors duration-200 ${
-          active
-            ? 'border-gold-500 bg-indigo-50 text-indigo-800'
-            : 'border-transparent text-slate-700 hover:bg-slate-100 hover:text-indigo-800'
+        className={`flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm transition-colors duration-150 ${
+          active ? 'bg-white/10 font-semibold text-gold-300' : 'text-white/75 hover:bg-white/5 hover:text-white'
         }`}
       >
-        <span className="transition-transform duration-200 ease-out group-hover:translate-x-0.5 group-hover:scale-110">{item.icon}</span>
+        <span className={active ? 'text-gold-400' : 'text-white/45'}>{item.icon}</span>
         <span className="truncate">{item.id === 'weekly' && effectiveRole === 'student' ? 'ตารางเรียน' : item.label}</span>
-        {item.id === (isManager ? 'approvals' : 'weekly') && pending > 0 && (
-          <span className="ml-auto rounded-full bg-gold-500 px-1.5 text-[11px] font-bold text-indigo-950" aria-label={`${pending} คำขอรอดำเนินการ`}>
+        {item.id === (isManager ? 'approvals' : 'weekly') && pending > 0 ? (
+          <span className="ml-auto rounded-sm bg-gold-500 px-1.5 font-board text-[11px] font-bold text-board-900 tabular-nums" aria-label={`${pending} คำขอรอดำเนินการ`}>
             {pending}
           </span>
+        ) : (
+          active && <span className="ml-auto h-1.5 w-1.5 shrink-0 lamp rounded-full bg-gold-400" aria-hidden="true" />
         )}
       </button>
     );
@@ -356,23 +355,26 @@ export function App() {
 
   // A student only reads their timetable, so for them it is a result (Output), not work in progress.
   const weeklyItem = NAV_SECTIONS.flatMap((s) => s.items).find((i) => i.id === 'weekly')!;
-  const sections =
+  const sections = (
     effectiveRole === 'student'
       ? NAV_SECTIONS.map((s) => ({ ...s, items: s.en === 'Output' ? [weeklyItem, ...s.items] : s.items.filter((i) => i.id !== 'weekly') }))
-      : NAV_SECTIONS;
-  const navSections = sections.map((section) => ({ ...section, items: section.items.filter((i) => canSee(i.id)) }))
-    .filter((section) => section.items.length > 0)
-    .map((section) => (
-      <div key={section.title} className="mb-4">
-        {section.en && (
-          <div className="mb-1.5 flex items-baseline gap-1.5 px-3">
-            <span className="text-[11px] font-bold uppercase tracking-wide text-indigo-700">{section.en}</span>
-            <span className="text-[11px] font-medium text-slate-400">{section.title}</span>
-          </div>
-        )}
-        <div className="space-y-0.5">{section.items.map(navButton)}</div>
-      </div>
-    ));
+      : NAV_SECTIONS
+  )
+    .map((section) => ({ ...section, items: section.items.filter((i) => canSee(i.id)) }))
+    .filter((section) => section.items.length > 0);
+  const navSections = sections.map((section) => (
+    <div key={section.title} className={section.en ? 'mt-5' : section.title ? 'mt-5 border-t border-white/10 pt-3' : ''}>
+      {section.en && (
+        <div className="mb-1 flex items-baseline gap-2 px-3 font-board">
+          <span className="text-[11px] font-semibold tracking-[0.14em] text-white/60 uppercase">{section.en}</span>
+          <span className="text-[11px] text-white/55">{section.title}</span>
+        </div>
+      )}
+      <div className="space-y-px">{section.items.map(navButton)}</div>
+    </div>
+  ));
+  const currentSection = sections.find((s) => s.items.some((i) => i.id === page));
+  const stages = sections.filter((s) => s.en);
 
   const dbStatus = health?.ok
     ? `เชื่อมต่อฐานข้อมูลแล้ว (${health.tableCount} ตาราง)`
@@ -380,156 +382,138 @@ export function App() {
       ? `ฐานข้อมูลขัดข้อง: ${healthError}`
       : 'กำลังเชื่อมต่อฐานข้อมูล...';
 
-  return (
-    <div className="app-root flex min-h-screen flex-col bg-slate-50 text-slate-900">
-      <header className="sticky top-0 z-30 bg-linear-to-r from-indigo-900 via-indigo-800 to-indigo-900 text-white shadow-md">
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              className="rounded-md border border-white/20 p-2 hover:bg-white/10 md:hidden"
-              aria-label="เปิดเมนู"
-            >
-              <Menu className="h-5 w-5" />
-            </button>
-            <img
-              src="/college-logo.png"
-              alt="ตราวิทยาลัยการอาชีพโพนทอง"
-              width={52}
-              height={52}
-              className="h-13 w-13 shrink-0 rounded-full bg-white shadow-md ring-2 ring-gold-400"
-            />
-            <div className="min-w-0 leading-tight">
-              <div className="truncate text-base font-bold sm:text-lg">ระบบจัดตารางเรียนอัตโนมัติด้วยปัญญาประดิษฐ์</div>
-              <div className="truncate text-xs text-gold-300">วิทยาลัยการอาชีพโพนทอง · Phonthong Industrial and Community Education College</div>
-            </div>
-          </div>
+  const brand = (
+    <div className="flex items-center gap-3">
+      <img src="/college-logo.png" alt="ตราวิทยาลัยการอาชีพโพนทอง" width={44} height={44} className="h-11 w-11 shrink-0 rounded-full bg-white ring-2 ring-gold-500/80" />
+      <div className="min-w-0 font-board leading-snug">
+        <div className="text-[13px] font-semibold text-white">ระบบจัดตารางเรียนอัตโนมัติด้วยปัญญาประดิษฐ์</div>
+        <div className="mt-0.5 text-[11px] text-white/60">วิทยาลัยการอาชีพโพนทอง</div>
+      </div>
+    </div>
+  );
+  const railFooter = (
+    <div className="border-t border-white/10 px-4 py-3 text-xs text-white/55">
+      <div className="flex items-center gap-2" title={dbStatus}>
+        <span className={`h-2 w-2 shrink-0 rounded-full ${health?.ok ? 'bg-emerald-400' : healthError ? 'bg-rose-400' : 'animate-pulse bg-gold-400'}`} aria-hidden="true" />
+        <span className="truncate">{health?.ok ? 'ระบบพร้อมใช้งาน' : healthError ? 'ระบบขัดข้อง' : 'กำลังตรวจสอบ...'}</span>
+        {health?.ok && <span className="ml-auto font-board tabular-nums text-white/55">{health.tableCount} ตาราง</span>}
+      </div>
+      <div className="mt-1.5 truncate text-[11px] text-white/55">
+        {user?.username} · {ROLE_LABELS[isAdminAccount ? 'admin' : effectiveRole]}
+        {isAdminAccount && effectiveRole !== 'admin' && ` (ดูในมุมมอง${ROLE_LABELS[effectiveRole]})`}
+      </div>
+    </div>
+  );
+  const iconBtn = 'inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-50';
 
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 font-medium ${
-                health?.ok ? 'anim-sheen bg-emerald-500/20 text-emerald-100' : 'bg-gold-500/20 text-gold-100'
-              }`}
-              title={dbStatus}
-            >
-              <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
-                {health?.ok && <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />}
-                <span className={`relative inline-flex h-2.5 w-2.5 rounded-full ${health?.ok ? 'bg-emerald-400' : healthError ? 'bg-rose-400' : 'animate-pulse bg-gold-400'}`} />
-              </span>
-              <Activity className={`h-3.5 w-3.5 ${health?.ok ? 'anim-heartbeat' : ''}`} />
-              {health?.ok ? 'ระบบพร้อมใช้งาน' : healthError ? 'ระบบขัดข้อง' : 'กำลังตรวจสอบ...'}
-            </span>
-            {isAdminAccount && (
-              <label className="flex items-center gap-1.5" title="ผู้ดูแลระบบดูหน้าเว็บในมุมมองของบทบาทอื่นได้">
-                <Eye className="h-3.5 w-3.5 text-indigo-200" />
-                <span className="hidden text-indigo-200 lg:inline">มุมมอง</span>
-                <select
-                  value={effectiveRole}
-                  onChange={(e) => handleRoleChange(e.target.value as AccountRole)}
-                  className="rounded-md border border-white/20 bg-indigo-800 px-2 py-1.5 font-medium text-white"
-                >
-                  {VIEW_AS.map((r) => (
-                    <option key={r} value={r}>
-                      {ROLE_LABELS[r]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={dark ? 'เปลี่ยนเป็นโหมดสว่าง' : 'เปลี่ยนเป็นโหมดมืด'}
-              title={dark ? 'โหมดสว่าง' : 'โหมดมืด'}
-              className="group inline-flex h-8 w-8 items-center justify-center rounded-md bg-white/10 hover:bg-white/20"
-            >
-              {dark ? (
-                <Sun className="h-4 w-4 text-gold-300 transition-transform duration-500 group-hover:rotate-90" />
-              ) : (
-                <Moon className="h-4 w-4 transition-transform duration-300 group-hover:-rotate-12" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setPwForm({ current: '', next: '', again: '' });
-                setPwMsg('');
-                setPwOpen(true);
-              }}
-              className="inline-flex items-center gap-1 rounded-md bg-white/10 px-2.5 py-1.5 font-medium hover:bg-white/20"
-            >
-              <KeyRound className="h-3.5 w-3.5" />
-              <span>เปลี่ยนรหัสผ่าน</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleLogout()}
-              className="inline-flex items-center gap-1 rounded-md bg-white/10 px-2.5 py-1.5 font-medium hover:bg-white/20"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              <span>ออกจากระบบ ({user?.username})</span>
-            </button>
-          </div>
-        </div>
-        <div className="h-1 bg-gold-500" />
-      </header>
+  return (
+    <div className="app-root flex min-h-screen bg-slate-50 text-slate-900">
+      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col board-flow md:flex">
+        <div className="border-b border-white/10 px-4 py-4">{brand}</div>
+        <nav className="flex-1 overflow-y-auto px-2 py-3">{navSections}</nav>
+        {railFooter}
+      </aside>
 
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 flex md:hidden">
-          <div className="anim-fade fixed inset-0 bg-slate-900/50" onClick={() => setMobileMenuOpen(false)} />
-          <aside className="app-surface anim-drawer relative z-10 flex w-72 flex-col bg-white shadow-xl">
-            <div className="flex items-center justify-between border-b-4 border-gold-500 bg-indigo-900 px-4 py-3 text-white">
-              <span className="flex items-center gap-2 font-bold">
-                <img src="/college-logo.png" alt="" width={28} height={28} className="h-7 w-7 rounded-full bg-white" />
-                เมนูระบบ
-              </span>
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(false)}
-                className="rounded-md p-1 hover:bg-white/10"
-                aria-label="ปิดเมนู"
-              >
+          <div className="anim-fade fixed inset-0 bg-black/60" onClick={() => setMobileMenuOpen(false)} />
+          <aside className="anim-drawer relative z-10 flex w-72 max-w-[85vw] flex-col board-flow shadow-xl">
+            <div className="flex items-start justify-between gap-2 border-b border-white/10 px-4 py-4">
+              {brand}
+              <button type="button" onClick={() => setMobileMenuOpen(false)} className="rounded-md p-1 text-white/70 hover:bg-white/10" aria-label="ปิดเมนู">
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <nav className="flex-1 overflow-y-auto p-3">{navSections}</nav>
+            <nav className="flex-1 overflow-y-auto px-2 py-3">{navSections}</nav>
+            {railFooter}
           </aside>
         </div>
       )}
 
-      <div className="flex flex-1">
-        <aside className="app-surface hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-white md:flex">
-          <nav className="flex-1 overflow-y-auto p-3 pt-5">{navSections}</nav>
-          <div className="border-t border-slate-200 p-3 text-xs text-slate-500">
-            <div className="flex items-center gap-1.5 font-medium text-slate-700">
-              <Database className={`h-3.5 w-3.5 ${health?.ok ? 'text-emerald-600' : 'text-gold-600'}`} />
-              <span>{dbStatus}</span>
+      <div className="app-surface flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 border-b border-slate-200 bg-white">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-2 px-4 py-2.5 sm:gap-x-3 sm:px-6">
+            <button type="button" onClick={() => setMobileMenuOpen(true)} className={`${iconBtn} md:hidden`} aria-label="เปิดเมนู">
+              <Menu className="h-5 w-5" />
+            </button>
+            <img src="/college-logo.png" alt="" width={32} height={32} className="h-8 w-8 rounded-full md:hidden" />
+            <ol className="flex min-w-0 items-center gap-1 font-board text-xs" aria-label="ขั้นตอนการทำงาน">
+              {stages.map((s, i) => {
+                const here = s === currentSection;
+                return (
+                  <li key={s.en} className={`items-center gap-1 ${here ? 'flex' : 'hidden lg:flex'}`}>
+                    {i > 0 && <span className="hidden px-1 text-slate-300 lg:inline" aria-hidden="true">→</span>}
+                    <span
+                      aria-current={here ? 'step' : undefined}
+                      className={`rounded px-2 py-1 ${here ? 'bg-board-800 font-semibold text-gold-400 dark:ring-1 dark:ring-white/15' : 'text-slate-500'}`}
+                    >
+                      <span className="tracking-[0.12em] uppercase">{s.en}</span> <span className={`hidden sm:inline ${here ? 'text-white/80' : ''}`}>{s.title}</span>
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+            <div className="order-last flex w-full items-center justify-between gap-2 sm:order-none sm:ml-auto sm:w-auto">
+              <BoardClock profile={profile} />
+              {isAdminAccount && (
+                <label className="flex items-center gap-1.5 text-xs" title="ผู้ดูแลระบบดูหน้าเว็บในมุมมองของบทบาทอื่นได้">
+                  <Eye className="h-4 w-4 text-slate-500" />
+                  <span className="sr-only text-slate-500 2xl:not-sr-only">มุมมอง</span>
+                  <select
+                    value={effectiveRole}
+                    onChange={(e) => handleRoleChange(e.target.value as AccountRole)}
+                    className="h-9 rounded-md border border-slate-200 bg-white px-2 font-medium text-slate-800"
+                  >
+                    {VIEW_AS.map((r) => (
+                      <option key={r} value={r}>
+                        {ROLE_LABELS[r]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </div>
-            <div className="mt-1 text-[11px] text-slate-400">
-              {user?.username} · {ROLE_LABELS[isAdminAccount ? 'admin' : effectiveRole]}
-              {isAdminAccount && effectiveRole !== 'admin' && ` (กำลังดูในมุมมอง${ROLE_LABELS[effectiveRole]})`}
+            <div className="ml-auto flex items-center gap-2 sm:ml-0">
+              <button type="button" onClick={toggleTheme} aria-label={dark ? 'เปลี่ยนเป็นโหมดสว่าง' : 'เปลี่ยนเป็นโหมดมืด'} title={dark ? 'โหมดสว่าง' : 'โหมดมืด'} className={`${iconBtn} w-9 px-0`}>
+                {dark ? <Sun className="h-4 w-4 text-gold-500" /> : <Moon className="h-4 w-4" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPwForm({ current: '', next: '', again: '' });
+                  setPwMsg('');
+                  setPwOpen(true);
+                }}
+                className={iconBtn}
+                title="เปลี่ยนรหัสผ่าน"
+                aria-label="เปลี่ยนรหัสผ่าน"
+              >
+                <KeyRound className="h-4 w-4" />
+                <span className="hidden 2xl:inline">เปลี่ยนรหัสผ่าน</span>
+              </button>
+              <button type="button" onClick={() => void handleLogout()} className={iconBtn} title={`ออกจากระบบ (${user?.username})`} aria-label={`ออกจากระบบ (${user?.username})`}>
+                <LogOut className="h-4 w-4" />
+                <span className="hidden sm:inline">ออกจากระบบ</span>
+              </button>
             </div>
           </div>
-        </aside>
+        </header>
 
-        <div className="app-surface flex min-w-0 flex-1 flex-col">
-          <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6">
-            <ErrorBoundary resetKey={`${activeTab}-${profile}-${role}`}>
-              <Suspense fallback={<PageSkeleton />}>
-                <div key={`${page}-${effectiveRole}`} className="anim-page">
-                  {renderPage()}
-                </div>
-              </Suspense>
-            </ErrorBoundary>
-          </main>
-          <footer className="border-t border-slate-200 bg-white px-6 py-3 text-center text-xs text-slate-500">
-            วิทยาลัยการอาชีพโพนทอง · ระบบจัดตารางเรียนอัตโนมัติด้วยเทคโนโลยีปัญญาประดิษฐ์ (ฉบับฝึกซ้อมการแข่งขันทักษะวิชาชีพ) ·{' '}
-            <button type="button" onClick={() => navigate('privacy')} className="underline underline-offset-2 hover:text-indigo-700">
-              นโยบายความเป็นส่วนตัว (PDPA)
-            </button>
-          </footer>
-        </div>
+        <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6">
+          <ErrorBoundary resetKey={`${activeTab}-${profile}-${role}`}>
+            <Suspense fallback={<PageSkeleton />}>
+              <div key={`${page}-${effectiveRole}`} className="anim-page">
+                {renderPage()}
+              </div>
+            </Suspense>
+          </ErrorBoundary>
+        </main>
+        <footer className="border-t border-slate-200 px-6 py-3 text-center text-xs text-slate-500">
+          วิทยาลัยการอาชีพโพนทอง · ระบบจัดตารางเรียนอัตโนมัติด้วยเทคโนโลยีปัญญาประดิษฐ์ (ฉบับฝึกซ้อมการแข่งขันทักษะวิชาชีพ) ·{' '}
+          <button type="button" onClick={() => navigate('privacy')} className="underline underline-offset-2 hover:text-indigo-700">
+            นโยบายความเป็นส่วนตัว (PDPA)
+          </button>
+        </footer>
       </div>
 
       {consentNeeded && (

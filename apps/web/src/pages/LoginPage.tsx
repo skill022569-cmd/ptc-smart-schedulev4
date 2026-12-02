@@ -10,6 +10,13 @@ const TABS: Array<{ id: Tab; label: string; icon: typeof Users }> = [
   { id: 'scheduler', label: 'ฝ่ายวิชาการ', icon: BookOpenCheck },
   { id: 'admin', label: 'ผู้ดูแลระบบ', icon: ShieldCheck },
 ];
+/** What each role uses the system for (the board on the sign-in page; the picked role's line lights up). */
+const ROLE_USES: Record<Tab, string> = {
+  teacher: 'ดูตารางสอน ขอย้ายคาบ แจ้งลา',
+  student: 'ดูตารางเรียนของกลุ่ม',
+  scheduler: 'จัดตารางเรียน อนุมัติการลาและย้ายคาบ',
+  admin: 'นำเข้าข้อมูล จัดการบัญชี สำรองข้อมูล',
+};
 const TAB_LABEL: Record<string, string> = { teacher: 'คุณครู', student: 'นักเรียน', scheduler: 'ฝ่ายวิชาการ', admin: 'ผู้ดูแลระบบ' };
 
 const input = 'mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-indigo-600 focus:ring-2 focus:ring-indigo-200';
@@ -90,25 +97,43 @@ export function LoginPage({ onLoggedIn }: { onLoggedIn: (token: string) => void 
 
   return (
     <div className="app-root flex min-h-screen flex-col bg-slate-100 lg:flex-row">
-      <section className="relative flex flex-col justify-between overflow-hidden bg-linear-to-br from-indigo-950 via-indigo-900 to-indigo-800 px-8 py-8 text-white lg:w-[44%] lg:px-12 lg:py-12">
-        <div className="pointer-events-none absolute -right-24 -bottom-24 h-80 w-80 rounded-full border-[36px] border-gold-500/15" aria-hidden="true" />
+      <section className="flex flex-col justify-between gap-8 board-flow px-6 py-6 text-white sm:px-8 lg:w-[46%] lg:px-12 lg:py-12">
         <div className="anim-page flex items-center gap-4">
-          <img src="/college-logo.png" alt="ตราวิทยาลัยการอาชีพโพนทอง" width={72} height={72} className="h-18 w-18 rounded-full bg-white shadow-lg ring-4 ring-gold-400" />
-          <div className="leading-tight">
-            <div className="text-sm text-gold-300">วิทยาลัยการอาชีพโพนทอง</div>
-            <div className="text-xl font-bold">PTC Smart Schedule</div>
+          <img src="/college-logo.png" alt="ตราวิทยาลัยการอาชีพโพนทอง" width={64} height={64} className="h-16 w-16 rounded-full bg-white ring-2 ring-gold-500/80" />
+          <div className="font-board leading-tight">
+            <div className="text-sm text-white/70">วิทยาลัยการอาชีพโพนทอง</div>
+            <div className="text-lg font-semibold">PTC Smart Schedule</div>
           </div>
         </div>
-        <div className="anim-page my-10 max-w-md">
+        <div className="anim-page max-w-lg">
           <h1 className="text-3xl leading-snug font-bold lg:text-4xl">ระบบจัดตารางเรียนอัตโนมัติด้วยปัญญาประดิษฐ์</h1>
-          <p className="mt-3 text-indigo-100">ดูตารางเรียน ตารางสอน ขอย้ายคาบ แจ้งลา และอนุมัติคำขอ ได้ในที่เดียว</p>
+          <p className="mt-3 text-white/70">ดูตารางเรียน ตารางสอน ขอย้ายคาบ แจ้งลา และอนุมัติคำขอ ได้ในที่เดียว</p>
+          <table className="mt-8 hidden w-full font-board text-sm lg:table" aria-label="สิ่งที่แต่ละบทบาททำได้">
+            <thead>
+              <tr className="text-left text-xs text-white/60">
+                <th className="pb-2 font-medium">ผู้ใช้</th>
+                <th className="pb-2 font-medium">ใช้ระบบเพื่อ</th>
+              </tr>
+            </thead>
+            <tbody>
+              {TABS.map(({ id, label }) => (
+                <tr key={id} className={`border-t border-white/10 transition-colors ${tab === id ? 'text-gold-300' : 'text-white/70'}`}>
+                  <td className="py-2.5 pr-4 font-semibold whitespace-nowrap">
+                    <span className={`mr-2 inline-block h-1.5 w-1.5 rounded-full align-middle ${tab === id ? 'lamp bg-gold-400' : 'bg-white/20'}`} aria-hidden="true" />
+                    {label}
+                  </td>
+                  <td className="py-2.5">{ROLE_USES[id]}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-        <p className="text-xs text-indigo-200">ข้อมูลส่วนบุคคลได้รับการคุ้มครองตาม พ.ร.บ.คุ้มครองข้อมูลส่วนบุคคล พ.ศ. 2562</p>
+        <p className="text-xs text-white/65">ข้อมูลส่วนบุคคลได้รับการคุ้มครองตาม พ.ร.บ.คุ้มครองข้อมูลส่วนบุคคล พ.ศ. 2562</p>
       </section>
 
       <main className="flex flex-1 items-center justify-center p-4 sm:p-8">
-        <div className="app-surface anim-pop w-full max-w-md rounded-2xl bg-white p-6 shadow-xl sm:p-8">
-          <div role="tablist" aria-label="เลือกประเภทผู้ใช้" className="grid grid-cols-4 gap-1 rounded-xl bg-slate-100 p-1">
+        <div className="app-surface anim-pop w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+          <div role="tablist" aria-label="เลือกประเภทผู้ใช้" className="grid grid-cols-4 gap-1 rounded-lg bg-slate-100 p-1">
             {TABS.map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
@@ -116,8 +141,8 @@ export function LoginPage({ onLoggedIn }: { onLoggedIn: (token: string) => void 
                 role="tab"
                 aria-selected={tab === id}
                 onClick={() => pick(id)}
-                className={`flex flex-col items-center gap-1 rounded-lg px-1 py-2 text-[11px] font-semibold transition-all duration-200 sm:text-xs ${
-                  tab === id ? 'bg-white text-indigo-800 shadow-sm' : 'text-slate-500 hover:text-indigo-700'
+                className={`flex flex-col items-center gap-1 rounded-md px-1 py-2 font-board text-[11px] font-semibold transition-all duration-200 sm:text-xs ${
+                  tab === id ? 'bg-board-800 text-gold-400' : 'text-slate-600 hover:bg-white hover:text-indigo-800'
                 }`}
               >
                 <Icon className="h-4 w-4" />

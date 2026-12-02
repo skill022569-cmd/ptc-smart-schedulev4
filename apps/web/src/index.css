@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* dark: follows the theme toggle (html.dark), not only the OS setting. */
+@custom-variant dark (&:where(.dark, .dark *));
 
 /* College colours (วิทยาลัยการอาชีพโพนทอง seal): maroon primary — replaces the indigo scale used
    across all pages — gold accent and the seal's silver ring as the page background. */
@@ -19,13 +21,43 @@
   --color-gold-400: #ebbb5e;
   --color-gold-500: #e0a43a;
   --color-gold-600: #b8842a;
-  --color-slate-50: #f3f5f7;
+  /* Neutral ground of the board world: a faintly warm grey, so maroon and gold sit on it without a blue cast. */
+  --color-slate-50: #f3f3f1;
+  --color-slate-100: #e9e8e5;
+  --color-slate-200: #dad8d4;
+  --color-slate-300: #c3c0bb;
+  --color-slate-400: #918d87;
+  --color-slate-500: #6d6964;
+  --color-slate-600: #54504c;
+  --color-slate-700: #3d3a37;
+  --color-slate-800: #292624;
+  --color-slate-900: #1a1817;
+  --color-slate-950: #0f0d0d;
+  /* Departure-board rail. */
+  --color-board-900: #1c0608;
+  --color-board-800: #24080b;
+  --color-board-700: #3a0c10;
+  /* Signage face for headings, labels and every figure; Sarabun stays for running text. */
+  --font-board: 'Bai Jamjuree', 'Sarabun', ui-sans-serif, system-ui, sans-serif;
+  /* Panels read as board plates: small, even corners. */
+  --radius-xl: 0.5rem;
+  --radius-2xl: 0.625rem;
 }
 
 @layer base {
   body {
     font-family: 'Sarabun', ui-sans-serif, system-ui, -apple-system, sans-serif;
     font-size: 15px;
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-board);
+    letter-spacing: -0.005em;
+  }
+  table,
+  input[type='number'] {
+    font-variant-numeric: tabular-nums;
   }
   :focus-visible {
     outline: 2px solid var(--color-gold-500);
@@ -113,6 +145,45 @@
   .lift:hover { box-shadow: 0 6px 14px -6px rgb(92 15 18 / 0.35); filter: brightness(1.02); }
 }
 
+/* Board motion: the rail's maroon drifts slowly, the gold lamps breathe, the dashboard bar lights up and a
+   soft wave runs along it. All of it stops for people who ask the OS for less motion (rule below). */
+@keyframes board-flow {
+  from { background-position: 50% 0%; }
+  to { background-position: 50% 100%; }
+}
+@keyframes lamp {
+  0%, 100% { opacity: 0.8; transform: scale(1); box-shadow: 0 0 3px 0 rgb(235 187 94 / 0.55); }
+  50% { opacity: 1; transform: scale(1.25); box-shadow: 0 0 10px 2px rgb(235 187 94 / 0.85); }
+}
+@keyframes seg-on {
+  from { opacity: 0.1; transform: scaleY(0.35); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes seg-wave {
+  0%, 70%, 100% { filter: brightness(1); box-shadow: none; }
+  35% { filter: brightness(1.35); box-shadow: 0 0 8px rgb(235 187 94 / 0.6); }
+}
+@keyframes figure-glow {
+  0%, 100% { text-shadow: 0 0 0 rgb(235 187 94 / 0); }
+  50% { text-shadow: 0 0 22px rgb(235 187 94 / 0.35); }
+}
+@layer utilities {
+  .board-flow {
+    background-image: linear-gradient(165deg, #1c0608 0%, #3a0c10 28%, #4d1015 50%, #3a0c10 72%, #1c0608 100%);
+    background-size: 100% 300%;
+    animation: board-flow 18s ease-in-out infinite alternate;
+  }
+  .lamp { animation: lamp 2.4s ease-in-out infinite; }
+  .seg-lit {
+    animation:
+      seg-on 0.35s cubic-bezier(0.2, 0.7, 0.2, 1) var(--d, 0s) backwards,
+      seg-wave 3.2s ease-in-out calc(var(--d, 0s) + 1s) infinite;
+  }
+  .seg-off { animation: fade-in 0.35s ease-out var(--d, 0s) backwards; }
+  .figure-glow { animation: figure-glow 4s ease-in-out 1s infinite; }
+  .anim-row { animation: fade-up 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) var(--d, 0s) backwards; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,
@@ -159,22 +230,22 @@ html.dark {
   color-scheme: dark;
 }
 html.dark body {
-  background-color: #0f1218;
+  background-color: #0e0c0d;
 }
 html.dark .app-surface {
-  --app-card: #161a21;
-  --app-field: #11151b;
-  --color-slate-50: #0f1218;
-  --color-slate-100: #171b23;
-  --color-slate-200: #272d38;
-  --color-slate-300: #363d4b;
-  --color-slate-400: #6b7383;
-  --color-slate-500: #8c94a3;
-  --color-slate-600: #a9b0bd;
-  --color-slate-700: #c7ccd5;
-  --color-slate-800: #dde1e7;
-  --color-slate-900: #eef0f3;
-  --color-slate-950: #f8f9fa;
+  --app-card: #171415;
+  --app-field: #110f10;
+  --color-slate-50: #0e0c0d;
+  --color-slate-100: #1b1819;
+  --color-slate-200: #2c2728;
+  --color-slate-300: #3d3638;
+  --color-slate-400: #736b6d;
+  --color-slate-500: #948c8e;
+  --color-slate-600: #b0a9aa;
+  --color-slate-700: #ccc6c7;
+  --color-slate-800: #e1dcdc;
+  --color-slate-900: #f1eeee;
+  --color-slate-950: #faf8f8;
   --color-indigo-50: #2a1316;
   --color-indigo-100: #3a181c;
   --color-indigo-200: #5a2328;
@@ -221,7 +292,7 @@ html.dark :is(.app-surface .bg-white, .app-surface.bg-white) {
   background-color: var(--app-card);
 }
 html.dark .app-root {
-  background-color: #0f1218;
+  background-color: #0e0c0d;
 }
 html.dark .app-surface :is(input, select, textarea) {
   background-color: var(--app-field);
