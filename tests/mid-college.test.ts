@@ -73,3 +73,25 @@ describe('demo-data/ptc-demo-college.xlsx round trip (what the import page does)
     expect(r.qualitySummary.scheduleCompleteness.unplacedCount).toBe(0);
   }, 120_000);
 });
+
+describe('scouts are for year 1 only (import)', () => {
+  it('drops scout registrations of other years; every group keeps its homeroom', async () => {
+    const { buildDemoWorkbook } = await import('../apps/server/src/db/generate-demo-workbook');
+    const { xlsxToDataset7 } = await import('../apps/server/src/services/import/excel');
+    const { parseDataset7 } = await import('../apps/server/src/services/import');
+    const { buildDataset7Tables } = await import('../apps/server/src/services/import/to-tables');
+    const { files } = await xlsxToDataset7((await buildDemoWorkbook()).buffer);
+    // An older file registered scouts for year 2 and 3 as well (one of them combined with a year-1 group).
+    files.register += 'RX01,ACT-SC,ACC-ปวช.2/1,1,\nRX02,ACT-SC,AUTO-ปวช.3/1;AUTO-ปวช.1/1,1,\n';
+    const t = buildDataset7Tables(parseDataset7(files), 'scout-rule');
+    const year = new Map(t.studentGroups.map((g) => [g.id, g.yearNo]));
+    const scoutSubject = t.subjects.find((s) => s.subjectCode === 'ACT-SC')!;
+    const scoutOfferings = new Set(t.offerings.filter((o) => o.subjectId === scoutSubject.id).map((o) => o.id));
+    const scoutGroups = t.offeringGroups.filter((og) => scoutOfferings.has(og.offeringId)).map((og) => year.get(og.groupId));
+    expect(scoutGroups.length).toBeGreaterThan(0);
+    expect(scoutGroups.every((y) => y === 1)).toBe(true);
+    const homeroomSubject = t.subjects.find((s) => s.subjectCode === 'ACT-HR')!;
+    const homeroomOfferings = new Set(t.offerings.filter((o) => o.subjectId === homeroomSubject.id).map((o) => o.id));
+    expect(new Set(t.offeringGroups.filter((og) => homeroomOfferings.has(og.offeringId)).map((og) => og.groupId)).size).toBe(t.studentGroups.length);
+  });
+});

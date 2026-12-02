@@ -3,7 +3,7 @@
  * `commitDataset7ToDb` and the end-to-end test.
  */
 import { splitPatternFor, stableId } from '../../db/scenario-builder';
-import { HOMEROOM_SUBJECT_CODE, HOMEROOM_SUBJECT_NAME, SCHOOL_LUNCH_PERIOD, isHomeroomSubject, roomTypeLabelTh } from '@ptc/shared';
+import { HOMEROOM_SUBJECT_CODE, HOMEROOM_SUBJECT_NAME, SCHOOL_LUNCH_PERIOD, isHomeroomSubject, isScoutSubject, roomTypeLabelTh } from '@ptc/shared';
 import type {
   CourseOffering,
   Dataset7Bundle,
@@ -160,13 +160,16 @@ export function buildDataset7Tables(bundle: Dataset7Bundle, scope: string) {
   bundle.registers.forEach((reg, idx) => {
     const subj = subjByCode.get(reg.subjectCode);
     if (!subj) return;
+    // School rule: scouts are for year-1 groups only (other years have homeroom only).
+    const groupCodes = isScoutSubject(subj) ? reg.groupCodes.filter((gc) => groupRows.find((g) => g.groupCode === gc)?.yearNo === 1) : reg.groupCodes;
+    if (groupCodes.length === 0) return;
     const ppw = reg.periodsPerWeek ?? Math.max(1, (subj.theoryHours ?? 0) + (subj.practiceHours ?? 0));
     const offId = stableId(scope, 'off', reg.offeringCode ?? `${reg.subjectCode}:${idx}`);
     offeringRows.push({
       id: offId,
       termId: termRow.id,
       subjectId: subj.id,
-      offeringType: reg.groupCodes.length > 1 ? 'combined' : 'regular',
+      offeringType: groupCodes.length > 1 ? 'combined' : 'regular',
       periodsPerWeek: ppw,
       // Same weekly blocks as the subject when the register keeps its hours; otherwise one block per the rule.
       splitPattern: splitPatternFor(ppw, Boolean(subj.mustBeConsecutive), subj.practiceHours ?? 0),
@@ -174,7 +177,7 @@ export function buildDataset7Tables(bundle: Dataset7Bundle, scope: string) {
       sectionNo: reg.sectionNo,
       maxStudents: null,
     });
-    for (const gc of reg.groupCodes) {
+    for (const gc of groupCodes) {
       const gid = groupByCode.get(gc);
       if (gid) ogRows.push({ offeringId: offId, groupId: gid });
     }
