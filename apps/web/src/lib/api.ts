@@ -360,6 +360,9 @@ export const api = {
     rawRequest<{ people: DirectoryPerson[]; private: Record<string, MaskedPrivate> }>(`/api/admin/directory?kind=${kind}`),
   saveDirectoryPerson: (code: string, body: Omit<DirectoryPerson, 'code'> & { private: PrivateData }) =>
     mutateRequest<{ ok: true }>(`/api/admin/directory/${encodeURIComponent(code)}`, { method: 'PUT', body: JSON.stringify(body) }, true),
+  /** One people sheet of an .xlsx (base64) as CSV text, for the staff-list page import. */
+  excelSheetCsv: (data: string, kind: 'teacher' | 'student' | 'academic') =>
+    mutateRequest<{ csv: string; sheet: string }>('/api/import/excel/sheet', { method: 'POST', body: JSON.stringify({ data, kind }) }, true),
   importDirectory: (kind: 'student' | 'academic', csv: string) =>
     mutateRequest<{ count: number }>('/api/admin/directory/import', { method: 'POST', body: JSON.stringify({ kind, csv }) }, true),
   deleteOffering: (offeringId: string) =>

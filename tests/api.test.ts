@@ -75,6 +75,8 @@ describe('Phase 5 — Exports, Slot Occupancy Builder & Express REST API', () =>
       const teacherAsAdmin = await fetch(`${base}/auth/me`, { headers: { ...asRole('teacher'), 'x-demo-role': 'admin' } });
       expect(((await teacherAsAdmin.json()) as { user: { role: string } }).user.role).toBe('teacher');
       expect((await fetch(`${base}/import/templates`, { headers: asRole('teacher') })).status).toBe(403);
+      // Staff-list Excel import: admin only.
+      expect((await fetch(`${base}/import/excel/sheet`, { method: 'POST', headers: { ...asRole('teacher'), 'Content-Type': 'application/json' }, body: JSON.stringify({ data: 'AA==', kind: 'student' }) })).status).toBe(403);
       // Profile photos: only admin / academic office may change them (checked before any DB write).
       const photoBody = JSON.stringify({ photo: 'data:image/jpeg;base64,AAAA' });
       for (const role of ['teacher', 'student'] as const) {

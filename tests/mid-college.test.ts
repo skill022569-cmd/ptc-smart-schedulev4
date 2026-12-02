@@ -95,3 +95,16 @@ describe('scouts are for year 1 only (import)', () => {
     expect(new Set(t.offeringGroups.filter((og) => homeroomOfferings.has(og.offeringId)).map((og) => og.groupId)).size).toBe(t.studentGroups.length);
   });
 });
+
+describe('staff-list Excel import (one sheet per tab)', () => {
+  it('reads the teacher / student / academic sheet of a workbook as CSV', async () => {
+    const { buildDemoWorkbook } = await import('../apps/server/src/db/generate-demo-workbook');
+    const { xlsxSheetToCsv } = await import('../apps/server/src/services/import/excel');
+    const { buffer } = await buildDemoWorkbook();
+    const head = async (kind: 'teacher' | 'student' | 'academic') => (await xlsxSheetToCsv(buffer, kind)).csv.split('\n')[0];
+    expect(await head('teacher')).toBe('teacher_code,full_name,department,max_weekly_periods,unavailable_slots,position');
+    expect(await head('student')).toBe('student_code,full_name,group_code');
+    expect(await head('academic')).toBe('code,full_name,position');
+    await expect(xlsxSheetToCsv(Buffer.from('not a workbook'), 'student')).rejects.toThrow('.xlsx');
+  });
+});

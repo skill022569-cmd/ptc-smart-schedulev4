@@ -64,7 +64,7 @@ import { exportTimetableExcel } from '../services/export/excel';
 import { exportTimetablePdf } from '../services/export/pdf';
 import type { ExportViewMode } from '../services/export/shared';
 import { DEFAULT_COLUMN_MAPPING, parseDataset7, validateDataset7 } from '../services/import';
-import { dataset7ToXlsx, xlsxToDataset7 } from '../services/import/excel';
+import { dataset7ToXlsx, xlsxSheetToCsv, xlsxToDataset7 } from '../services/import/excel';
 import { saveScheduleVersionAtomic, updateScheduleItemsAtomic } from '../services/occupancy.service';
 import { getItemHistory, getStaffProfile, listStaffCardProfiles, saveStaffPhoto, saveStaffProfile } from '../services/staff-profile.service';
 import { registerWeeklyRoutes } from './weekly';
@@ -480,6 +480,18 @@ export function createApiRouter(): Router {
     if (!parsed.success) return void res.status(400).json({ error: 'ไฟล์ใหญ่เกินไปหรือไม่ถูกต้อง' });
     try {
       res.json(await xlsxToDataset7(Buffer.from(parsed.data.data, 'base64')));
+    } catch (e) {
+      res.status(400).json({ error: e instanceof Error ? e.message : String(e) });
+    }
+  });
+
+  // Staff-list page: one people sheet of an .xlsx as CSV, then imported like a CSV file (admin only).
+  router.post('/import/excel/sheet', async (req: Request, res: Response) => {
+    if (!req.user || req.user.isPublicGuest || req.user.role !== 'admin') return void res.status(403).json({ error: 'เฉพาะบัญชีผู้ดูแลระบบเท่านั้น' });
+    const parsed = z.object({ data: z.string().min(1).max(14_000_000), kind: z.enum(['teacher', 'student', 'academic']) }).safeParse(req.body);
+    if (!parsed.success) return void res.status(400).json({ error: 'ไฟล์ใหญ่เกินไปหรือไม่ถูกต้อง' });
+    try {
+      res.json(await xlsxSheetToCsv(Buffer.from(parsed.data.data, 'base64'), parsed.data.kind));
     } catch (e) {
       res.status(400).json({ error: e instanceof Error ? e.message : String(e) });
     }

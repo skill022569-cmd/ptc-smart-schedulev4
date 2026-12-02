@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BookOpenCheck, Check, Download, FileLock2, FileUp, GraduationCap, History, KeyRound, Pencil, Plus, Search, ShieldCheck, UserCheck, UserPlus, Users, X } from 'lucide-react';
+import { BookOpenCheck, Check, FileLock2, FileUp, GraduationCap, History, KeyRound, Pencil, Plus, Search, ShieldCheck, UserCheck, UserPlus, Users, X } from 'lucide-react';
 import type { AccountRole } from '@ptc/shared';
 import { PageSkeleton } from '../components/PageSkeleton';
 import {
@@ -103,24 +103,11 @@ interface Edit {
   maxWeekly: string;
   p: PrivateData;
 }
-/** `template` = header and one example row of the CSV each tab imports. */
-const KIND_TEXT: Record<Kind, { title: string; third: string; start: string; template: string }> = {
-  teacher: {
-    title: 'ครู',
-    third: 'ตำแหน่ง / แผนก',
-    start: 'เริ่มงาน',
-    template: 'teacher_code,full_name,department,max_weekly_periods,unavailable_slots,position\nT101,นายตัวอย่าง ใจดี,IT,24,1:1;1:2,ครู',
-  },
-  academic: { title: 'ฝ่ายวิชาการ', third: 'ตำแหน่ง', start: 'เริ่มงาน', template: 'code,full_name,position\nAC101,นางสาวตัวอย่าง ใจดี,เจ้าหน้าที่งานทะเบียน' },
-  student: { title: 'นักเรียน', third: 'กลุ่มเรียน', start: 'วันเข้าเรียน', template: 'student_code,full_name,group_code\n692019999,นายตัวอย่าง ใจดี,IT-ปวช.1/1' },
-};
-/** Save a CSV with a BOM so Excel shows Thai correctly. */
-const saveCsv = (name: string, text: string) => {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob(['\uFEFF', text], { type: 'text/csv;charset=utf-8' }));
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+/** `header` = the columns each tab imports (a CSV file, or the first row of an Excel sheet). */
+const KIND_TEXT: Record<Kind, { title: string; third: string; start: string; header: string }> = {
+  teacher: { title: 'ครู', third: 'ตำแหน่ง / แผนก', start: 'เริ่มงาน', header: 'teacher_code,full_name,department,max_weekly_periods,unavailable_slots,position' },
+  academic: { title: 'ฝ่ายวิชาการ', third: 'ตำแหน่ง', start: 'เริ่มงาน', header: 'code,full_name,position' },
+  student: { title: 'นักเรียน', third: 'กลุ่มเรียน', start: 'วันเข้าเรียน', header: 'student_code,full_name,group_code' },
 };
 
 /** One list per kind of person, masked; the full record is fetched (and logged) only when opened. */
@@ -211,18 +198,19 @@ function PeoplePanel({ kind }: { kind: Kind }) {
       const r = await api.importTeachers(csv);
       return `${what}: เพิ่มครูใหม่ ${r.added} คน · ปรับข้อมูลครูเดิม ${r.updated} คน`;
     });
-  const loadSample = async () => {
-    const tpl = await api.importTemplates('full');
-    let csv = kind === 'student' ? tpl.people.students : tpl.people.academic;
-    if (kind === 'student') {
-      // Only the sample students whose group exists in the current college data.
-      const have = new Set(groups);
-      const [head, ...lines] = csv.split('\n');
-      const keep = lines.filter((l) => have.has(l.split(',')[2] ?? ''));
-      if (keep.length === 0) return setErr('กลุ่มเรียนในข้อมูลตัวอย่างไม่ตรงกับข้อมูลวิทยาลัยปัจจุบัน — นำเข้า 7 ไฟล์ชุด "ทั้งวิทยาลัย" ก่อน');
-      csv = [head, ...keep].join('\n');
+  /** A CSV file is imported as is; an Excel file sends its matching sheet (or first sheet) through the same import. */
+  const importFile = async (f: File) => {
+    if (!/\.xlsx$/i.test(f.name)) return importCsv(await f.text(), `นำเข้า ${f.name} แล้ว`);
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    try {
+      const { csv, sheet } = await api.excelSheetCsv(btoa(bin), kind);
+      return importCsv(csv, `นำเข้า ${f.name} (ชีต ${sheet}) แล้ว`);
+    } catch (e) {
+      setErr(errText(e));
+      return false;
     }
-    await importCsv(csv, 'เพิ่มข้อมูลตัวอย่างแล้ว');
   };
 
   const field = (key: keyof PrivateData, label: string, type = 'text', wide = false) =>
@@ -273,32 +261,20 @@ function PeoplePanel({ kind }: { kind: Kind }) {
             >
               <Plus className="h-4 w-4" /> เพิ่ม{t.title}
             </button>
-            <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50" title={`หัวตาราง: ${t.template.split('\n')[0]}`}>
-              <FileUp className="h-4 w-4" /> นำเข้า CSV
+            <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50" title={`ไฟล์ Excel (.xlsx) หรือ CSV — หัวตาราง: ${t.header}`}>
+              <FileUp className="h-4 w-4" /> {busy ? 'กำลังนำเข้า…' : 'นำเข้า Excel / CSV'}
               <input
                 type="file"
-                accept=".csv,text/csv"
+                accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                 className="hidden"
+                disabled={busy}
                 onChange={(e) => {
                   const f = e.target.files?.[0];
                   e.target.value = '';
-                  if (f) void f.text().then((csv) => importCsv(csv, `นำเข้า ${f.name} แล้ว`));
+                  if (f) void importFile(f);
                 }}
               />
             </label>
-            <button
-              type="button"
-              onClick={() => saveCsv(`ตัวอย่าง-${t.title}.csv`, t.template)}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50"
-              title="ไฟล์ตัวอย่างสำหรับกรอกแล้วนำเข้า"
-            >
-              <Download className="h-4 w-4" /> ไฟล์ตัวอย่าง
-            </button>
-            {kind !== 'teacher' && rows.length === 0 && (
-              <button type="button" disabled={busy} onClick={() => void loadSample()} className="rounded-lg border border-gold-500 bg-gold-100 px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-gold-200 disabled:opacity-50">
-                {busy ? 'กำลังเพิ่ม…' : 'ใช้ข้อมูลตัวอย่าง'}
-              </button>
-            )}
           </>
         )}
       </div>
@@ -335,7 +311,7 @@ function PeoplePanel({ kind }: { kind: Kind }) {
             {shown.length === 0 && (
               <tr>
                 <td colSpan={7} className="px-3 py-8 text-center text-slate-500">
-                  ยังไม่มีข้อมูล{t.title} — เพิ่มทีละคน หรือนำเข้า CSV{kind !== 'teacher' && ' หรือใช้ข้อมูลตัวอย่าง'}
+                  ยังไม่มีข้อมูล{t.title} — เพิ่มทีละคน หรือนำเข้าไฟล์ Excel / CSV
                 </td>
               </tr>
             )}

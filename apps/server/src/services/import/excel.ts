@@ -111,3 +111,28 @@ export async function xlsxToDataset7(
   }
   return { files, people, ignored };
 }
+
+/**
+ * One people list from an .xlsx (staff-list page): the sheet named for `kind` (teacher / student / academic,
+ * by key or Thai name), else the first sheet that is not the guide. Every cell is read as text.
+ */
+export async function xlsxSheetToCsv(data: Buffer, kind: 'teacher' | PeopleSheetKey): Promise<{ csv: string; sheet: string }> {
+  const wb = new ExcelJS.Workbook();
+  try {
+    await wb.xlsx.load(data as unknown as ArrayBuffer);
+  } catch {
+    throw new Error('อ่านไฟล์ Excel ไม่ได้ — ต้องเป็นไฟล์ .xlsx');
+  }
+  const sheets = wb.worksheets.filter((ws) => ws.name !== 'คำอธิบาย');
+  const ws =
+    sheets.find((s) => (kind === 'teacher' ? keyOfSheet(s.name) === 'teacher' : keyOfPeopleSheet(s.name) === kind)) ?? sheets[0];
+  if (!ws) throw new Error('ไม่พบชีตข้อมูลในไฟล์ Excel');
+  const width = ws.getRow(1).cellCount;
+  const lines: string[] = [];
+  ws.eachRow({ includeEmpty: false }, (row) => {
+    const cells = Array.from({ length: width }, (_, i) => row.getCell(i + 1).text.trim());
+    if (cells.some(Boolean)) lines.push(cells.map(csvCell).join(','));
+  });
+  if (lines.length < 2) throw new Error(`ชีต "${ws.name}" ไม่มีข้อมูล (ต้องมีหัวตารางและอย่างน้อย 1 แถว)`);
+  return { csv: `${lines.join('\n')}\n`, sheet: ws.name };
+}
