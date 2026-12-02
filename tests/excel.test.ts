@@ -2,8 +2,9 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import ExcelJS from '../apps/server/node_modules/exceljs'; // exceljs is a server dependency
 import { describe, expect, it } from 'vitest';
-import type { ScenarioDataset } from '../packages/shared/src';
-import { scenarioToDataset7Files } from '../apps/server/src/db/scenario-builder';
+import { createEvaluationContext, type ScenarioDataset } from '../packages/shared/src';
+import { contextToDataset7Files, scenarioToDataset7Files } from '../apps/server/src/db/scenario-builder';
+import { buildDataset7Tables } from '../apps/server/src/services/import/to-tables';
 import { parseDataset7, validateDataset7 } from '../apps/server/src/services/import';
 import { dataset7ToXlsx, xlsxToDataset7 } from '../apps/server/src/services/import/excel';
 
@@ -33,4 +34,41 @@ describe('7 import files as one Excel workbook', () => {
     empty.addWorksheet('Sheet1').addRow(['a']);
     await expect(xlsxToDataset7(Buffer.from(await empty.xlsx.writeBuffer()))).rejects.toThrow(/ชื่อชีต/);
   });
+
+  it('downloads the data in the system as the 7 files, which import again unchanged (backup + extra sheet too)', async () => {
+    // "In the system" = the sample after it went through the import (as the database holds it).
+    const inSystem = (files: Record<string, string>) =>
+      contextToDataset7Files(createEvaluationContext(buildTables(files), { profileName: 'competition' })) as Record<string, string>;
+    const out = inSystem(scenarioToDataset7Files(q01));
+    expect(validateDataset7(parseDataset7(out)).valid).toBe(true);
+    const again = inSystem(out);
+    for (const [k, v] of Object.entries(out)) expect(rowsOf(again[k]!)).toBe(rowsOf(v));
+
+    const students = ['student_code,full_name,group_code', '6901,นายตัวอย่าง ดี,G1'].join(String.fromCharCode(10));
+    const timetable = ['group_id,period', 'G1,1'].join(String.fromCharCode(10));
+    const back = await xlsxToDataset7(await dataset7ToXlsx(out, { student: students }, [['ตารางเรียน (output)', timetable]]));
+    expect(back.ignored).toEqual([]);
+    expect(back.people.student).toContain('6901');
+    expect(Object.keys(back.files)).toHaveLength(7);
+  });
 });
+
+function buildTables(files: Record<string, string>) {
+  const t = buildDataset7Tables(parseDataset7(files), 'backup');
+  return {
+    terms: [t.term],
+    time_slots: t.timeSlots,
+    departments: t.departments,
+    buildings: t.buildings,
+    room_types: t.roomTypes,
+    rooms: t.rooms,
+    staff: t.staff,
+    student_groups: t.studentGroups,
+    subjects: t.subjects,
+    course_offerings: t.offerings,
+    offering_groups: t.offeringGroups,
+    offering_teachers: t.offeringTeachers,
+    teacher_subject_eligibility: t.eligibilities,
+    constraint_configs: [],
+  };
+}

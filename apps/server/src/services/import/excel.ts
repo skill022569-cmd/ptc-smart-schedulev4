@@ -41,6 +41,8 @@ function addCsvSheet(wb: ExcelJS.Workbook, title: string, text: string): number 
 export async function dataset7ToXlsx(
   files: Partial<Record<string, string>>,
   people: Partial<Record<PeopleSheetKey, string>> = {},
+  /** Read-only sheets (e.g. the timetable in a backup), skipped when the workbook is imported again. */
+  extra: Array<[title: string, csv: string]> = [],
 ): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'PTC Smart Schedule';
@@ -59,6 +61,7 @@ export async function dataset7ToXlsx(
     const title = `${PEOPLE_SHEET_TH[key]} (${key})`;
     guide.addRow([title, 'รายชื่อ (ไม่ใช้จัดตาราง)', addCsvSheet(wb, title, text)]);
   }
+  for (const [title, text] of extra) guide.addRow([title, 'ดูอย่างเดียว (ไม่นำเข้า)', addCsvSheet(wb, title, text)]);
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
@@ -93,7 +96,7 @@ export async function xlsxToDataset7(
     const key = keyOfSheet(ws.name);
     const personKey = key ? undefined : keyOfPeopleSheet(ws.name);
     if (!key && !personKey) {
-      if (ws.name !== 'คำอธิบาย') ignored.push(ws.name);
+      if (ws.name !== 'คำอธิบาย' && !ws.name.endsWith('(output)')) ignored.push(ws.name);
       return;
     }
     const width = ws.getRow(1).cellCount;

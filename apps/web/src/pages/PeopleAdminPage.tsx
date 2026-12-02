@@ -24,20 +24,21 @@ const Alert = ({ tone, children }: { tone: 'ok' | 'err'; children: React.ReactNo
   <div className={`anim-alert mb-3 rounded-lg border px-3 py-2 text-sm ${tone === 'ok' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-rose-200 bg-rose-50 text-rose-700'}`}>{children}</div>
 );
 
-type Tab = 'teacher' | 'academic' | 'student' | 'registrations' | 'accounts' | 'pdpa' | 'log';
-const TABS: Array<[Tab, string, typeof Users]> = [
-  ['teacher', 'ครู', Users],
-  ['academic', 'ฝ่ายวิชาการ', BookOpenCheck],
-  ['student', 'นักเรียน', GraduationCap],
-  ['registrations', 'คำขอลงทะเบียน', UserCheck],
-  ['accounts', 'บัญชีผู้ใช้', KeyRound],
-  ['pdpa', 'PDPA', FileLock2],
-  ['log', 'Log การใช้งาน', History],
+export type PeopleTab = 'teacher' | 'academic' | 'student' | 'registrations' | 'accounts' | 'pdpa' | 'log';
+/** Each part is its own sidebar menu: [id, menu label, icon, page heading, page description]. */
+export const PEOPLE_TABS: Array<[PeopleTab, string, typeof Users, string, string]> = [
+  ['teacher', 'ข้อมูลครู', Users, 'ข้อมูลครู', 'เพิ่ม แก้ไข หรือนำเข้ารายชื่อครู · ข้อมูลส่วนตัวเก็บแบบเข้ารหัส เห็นได้เฉพาะผู้ดูแลระบบ'],
+  ['academic', 'ข้อมูลฝ่ายวิชาการ', BookOpenCheck, 'ข้อมูลฝ่ายวิชาการ', 'เพิ่ม แก้ไข หรือนำเข้ารายชื่อฝ่ายวิชาการ · ข้อมูลส่วนตัวเก็บแบบเข้ารหัส'],
+  ['student', 'ข้อมูลนักเรียน', GraduationCap, 'ข้อมูลนักเรียน', 'เพิ่ม แก้ไข หรือนำเข้ารายชื่อนักเรียน · ข้อมูลส่วนตัวเก็บแบบเข้ารหัส'],
+  ['registrations', 'อนุมัติการลงทะเบียน', UserCheck, 'อนุมัติการลงทะเบียน', 'คำขอลงทะเบียนของครู นักเรียน และฝ่ายวิชาการ ที่รอผู้ดูแลระบบอนุมัติ'],
+  ['accounts', 'บัญชีผู้ใช้', KeyRound, 'บัญชีผู้ใช้', 'สร้างบัญชี กำหนดบทบาท รีเซ็ตรหัสผ่าน และปิดการใช้งานบัญชี'],
+  ['pdpa', 'ความยินยอม PDPA', FileLock2, 'ความยินยอม PDPA', 'สรุปการให้ความยินยอมด้านข้อมูลส่วนบุคคลของแต่ละบัญชี'],
+  ['log', 'Log การใช้งาน', History, 'Log การใช้งาน', 'ความเคลื่อนไหวของทุกบัญชี: เข้าสู่ระบบ เพิ่ม แก้ไข ลบ'],
 ];
 
-/** People (ครู / ฝ่ายวิชาการ / นักเรียน), registrations, accounts, PDPA and the activity log — admin account only. */
-export function PeopleAdminPage({ isRealAdmin }: { isRealAdmin: boolean }) {
-  const [tab, setTab] = useState<Tab>('teacher');
+/** One part of the people admin (ครู / ฝ่ายวิชาการ / นักเรียน, registrations, accounts, PDPA, log) — admin account only. */
+export function PeopleAdminPage({ isRealAdmin, tab }: { isRealAdmin: boolean; tab: PeopleTab }) {
+  const [, , , heading, description] = PEOPLE_TABS.find(([id]) => id === tab)!;
   if (!isRealAdmin) {
     return (
       <div className="mx-auto max-w-lg rounded-2xl border border-slate-200 bg-white p-8 text-center">
@@ -50,22 +51,8 @@ export function PeopleAdminPage({ isRealAdmin }: { isRealAdmin: boolean }) {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-2xl font-bold text-slate-900">บุคลากร นักเรียน &amp; บัญชีผู้ใช้</h1>
-        <p className="mt-1 text-sm text-slate-500">ข้อมูลส่วนตัวเก็บแบบเข้ารหัส เห็นได้เฉพาะผู้ดูแลระบบ · อนุมัติการลงทะเบียน · ดูความเคลื่อนไหวของทุกบัญชี</p>
-      </div>
-      <div className="flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-white p-1" role="tablist">
-        {TABS.map(([id, label, Icon]) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={tab === id}
-            onClick={() => setTab(id)}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${tab === id ? 'bg-indigo-800 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
-          >
-            <Icon className="h-4 w-4" /> {label}
-          </button>
-        ))}
+        <h1 className="text-2xl font-bold text-slate-900">{heading}</h1>
+        <p className="mt-1 text-sm text-slate-500">{description}</p>
       </div>
       <div key={tab} className="anim-fade">
         {tab === 'teacher' || tab === 'academic' || tab === 'student' ? (

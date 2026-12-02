@@ -27,7 +27,8 @@ import {
 } from '@ptc/shared';
 import { db, pool, testConnection } from '../db/client';
 import { resolveProjectFile } from '../db/env';
-import { scenarioToDataset7Files, stableId } from '../db/scenario-builder';
+import { contextToDataset7Files, scenarioToDataset7Files, stableId, toCsv } from '../db/scenario-builder';
+import JSZip from 'jszip';
 import {
   accounts,
   challengeRules,
@@ -58,7 +59,7 @@ import {
 import { verifyPassword } from '../lib/password';
 import { requireRole, signAuthToken } from '../middleware/auth';
 import { activityLogger, listActivity, logActivity } from '../services/activity.service';
-import { decideRegistration, findPerson, listRegistrations, register, RegisterInput, registerOptions, resolveLinks } from '../services/people.service';
+import { decideRegistration, findPerson, listDirectory, listRegistrations, register, RegisterInput, registerOptions, resolveLinks } from '../services/people.service';
 import { isRealAdmin } from '../services/accounts.service';
 import { exportCompetitionOutputCsv, exportTimetableCsv } from '../services/export/csv';
 import { exportTimetableExcel } from '../services/export/excel';
@@ -308,7 +309,7 @@ export function createApiRouter(): Router {
   // Who may change what. Auto-scheduling, imports and publishing are admin-only; timetable edits admin / ฝ่ายวิชาการ.
   const adminOnly = requireRole('admin');
   const managers = requireRole('admin', 'scheduler');
-  router.get('/import/templates', adminOnly);
+  router.get(['/import/templates', '/import/current', '/import/backup'], adminOnly);
   router.post(
     ['/runs', '/benchmark', '/scenarios/:code/load', '/import/preview', '/import/commit', '/import/excel/export', '/import/excel/import', '/versions/:id/publish', '/challenge/rules', '/challenge/evaluate', '/challenge/apply'],
     adminOnly,
@@ -466,12 +467,14 @@ export function createApiRouter(): Router {
 
   // The 7 files as one Excel workbook (one sheet each) and back.
   router.post('/import/excel/export', async (req: Request, res: Response) => {
-    const parsed = z.object({ files: z.record(z.string(), z.string()) }).safeParse(req.body);
+    const parsed = z
+      .object({ files: z.record(z.string(), z.string()), name: z.string().regex(/^[\w.-]{1,60}$/).optional() })
+      .safeParse(req.body);
     if (!parsed.success) return void res.status(400).json({ error: 'ข้อมูลไม่ถูกต้อง' });
     try {
       const buf = await dataset7ToXlsx(parsed.data.files);
       res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-      res.setHeader('Content-Disposition', 'attachment; filename="ptc-import-7-files.xlsx"');
+      res.setHeader('Content-Disposition', `attachment; filename="${parsed.data.name ?? 'ptc-import-7-files'}.xlsx"`);
       res.send(buf);
     } catch (e) {
       res.status(400).json({ error: e instanceof Error ? e.message : String(e) });
@@ -484,6 +487,56 @@ export function createApiRouter(): Router {
       res.json(await xlsxToDataset7(Buffer.from(parsed.data.data, 'base64')));
     } catch (e) {
       res.status(400).json({ error: e instanceof Error ? e.message : String(e) });
+    }
+  });
+
+  // The data now in the system: the 7 files plus the student / ฝ่ายวิชาการ lists, in the import format,
+  // so it can be downloaded, edited in Excel and imported again.
+  const currentData = async () => {
+    const [ws, students, academic] = await Promise.all([loadContextFromDb({}), listDirectory('student'), listDirectory('academic')]);
+    return {
+      ws,
+      files: contextToDataset7Files(ws.ctx),
+      people: {
+        student: toCsv(['student_code', 'full_name', 'group_code'], students.map((p) => [p.code, p.fullName, p.groupCode])),
+        academic: toCsv(['code', 'full_name', 'position'], academic.map((p) => [p.code, p.fullName, p.position])),
+      },
+    };
+  };
+  router.get('/import/current', async (_req: Request, res: Response) => {
+    try {
+      const { files, people } = await currentData();
+      res.json({ files, people });
+    } catch (e) {
+      res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
+    }
+  });
+  // Back up everything: one .xlsx (re-importable with "นำเข้าไฟล์ Excel") or a .zip of CSV files; both add the timetable.
+  router.get('/import/backup', async (req: Request, res: Response) => {
+    const zip = req.query.format === 'zip';
+    try {
+      const { ws, files, people } = await currentData();
+      const [job] = await db.select().from(importJobs).orderBy(desc(importJobs.createdAt)).limit(1);
+      const timetable = exportCompetitionOutputCsv(ws.ctx, (job?.stats as { timeslotIds?: Record<string, string> } | null)?.timeslotIds);
+      const date = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Bangkok' });
+      await logActivity(req, 'backup', { format: zip ? 'zip' : 'xlsx' });
+      if (zip) {
+        const z = new JSZip();
+        const bom = '﻿';
+        for (const [key, text] of Object.entries(files)) z.file(`${key}.csv`, bom + text);
+        z.file('students.csv', bom + people.student);
+        z.file('academic.csv', bom + people.academic);
+        z.file('output.csv', timetable);
+        res.setHeader('Content-Type', 'application/zip');
+        res.setHeader('Content-Disposition', `attachment; filename="ptc-backup-${date}-csv.zip"`);
+        return void res.send(await z.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
+      }
+      const buf = await dataset7ToXlsx(files, people, [['ตารางเรียน (output)', timetable.toString('utf8')]]);
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="ptc-backup-${date}.xlsx"`);
+      res.send(buf);
+    } catch (e) {
+      res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
     }
   });
 

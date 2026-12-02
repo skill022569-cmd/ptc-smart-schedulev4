@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { AlertCircle, Bot, CheckCircle2, Database, Download, Play, Upload } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { AlertCircle, Bot, CheckCircle2, Database, Download, FileSpreadsheet, FileText, Play, RefreshCw, Upload } from 'lucide-react';
 import { api } from '../lib/api';
 import type { Dataset7ValidationResult, RunResponse } from '../types/ui';
 
@@ -37,6 +37,24 @@ export function ImportPage({ profile, onCommitted }: { profile: string; onCommit
   const [validation, setValidation] = useState<Dataset7ValidationResult | null>(null);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
+  /** The data now in the system (what the 7 boxes download when no file is loaded). */
+  const [current, setCurrent] = useState<{ files: Record<string, string>; people: { student: string; academic: string } } | null>(null);
+  useEffect(() => {
+    api.importCurrent().then(setCurrent, () => setCurrent(null));
+  }, []);
+  const [busy, setBusy] = useState('');
+  /** Run a download, showing which one is in progress and any error. */
+  const download = async (label: string, job: () => Promise<void>) => {
+    setBusy(label);
+    setError('');
+    try {
+      await job();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy('');
+    }
+  };
 
   /** One Excel workbook with a sheet per file replaces what is loaded, then is checked straight away. */
   const importExcel = async (file: File | undefined) => {
@@ -48,9 +66,11 @@ export function ImportPage({ profile, onCommitted }: { profile: string; onCommit
       let bin = '';
       for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
       const res = await api.importExcel(btoa(bin));
-      setFiles(res.files);
-      setPeople(res.people ?? {});
-      const prev = await api.importPreview(res.files);
+      // A workbook with only some sheets (e.g. one box downloaded and edited) replaces just those.
+      const merged = { ...files, ...res.files };
+      setFiles(merged);
+      setPeople({ ...people, ...res.people });
+      const prev = await api.importPreview(merged);
       setValidation(prev.validation);
       const found = Object.keys(res.files).length;
       setStatus(`อ่าน ${file.name} แล้ว ได้ข้อมูล ${found}/7 ชุด${res.ignored.length ? ` (ข้ามชีต: ${res.ignored.join(', ')})` : ''} — ตรวจผลด้านล่างก่อนกดนำเข้า`);
@@ -59,12 +79,41 @@ export function ImportPage({ profile, onCommitted }: { profile: string; onCommit
       setStatus('');
     }
   };
-  const loadedCount = FILE_KEYS.filter((k) => files[`${k}.csv`] ?? files[k]).length;
   const handleFileUpload = async (key: string, file: File | undefined) => {
     if (!file) return;
-    const text = await file.text();
-    const next = { ...files, [`${key}.csv`]: text };
-    setFiles(next);
+    setFiles({ ...files, [key]: await file.text() });
+  };
+
+  /** Several .csv files at once, matched by name: teacher.csv, xxx-teacher.csv, ครูผู้สอน.csv; students/academic from a backup. */
+  const importCsvFiles = async (list: File[]) => {
+    if (!list.length) return;
+    setError('');
+    const next: Record<string, string> = {};
+    const nextPeople: { student?: string; academic?: string } = {};
+    const skipped: string[] = [];
+    for (const f of list) {
+      const base = f.name.replace(/\.csv$/i, '').trim().toLowerCase();
+      const key = FILE_KEYS.find((k) => base === k || base.endsWith(`-${k}`) || base.endsWith(`_${k}`) || base.endsWith(` ${k}`) || base === FILE_TH[k]!.name);
+      const text = (await f.text()).replace(/^\uFEFF/, '');
+      if (key) next[key] = text;
+      else if (base === 'students' || base === 'student') nextPeople.student = text;
+      else if (base === 'academic') nextPeople.academic = text;
+      else skipped.push(f.name);
+    }
+    setFiles({ ...files, ...next });
+    setPeople({ ...people, ...nextPeople });
+    const got = [...Object.keys(next).map((k) => FILE_TH[k]!.name), ...(nextPeople.student ? ['รายชื่อนักเรียน'] : []), ...(nextPeople.academic ? ['รายชื่อฝ่ายวิชาการ'] : [])];
+    setStatus(
+      `${got.length ? `อ่านไฟล์ CSV แล้ว: ${got.join(', ')}` : 'ไม่พบไฟล์ที่ตรงกับข้อมูล 7 ชุด'}${skipped.length ? ` · ข้ามไฟล์: ${skipped.join(', ')} (ตั้งชื่อไฟล์ เช่น teacher.csv, room.csv)` : ''} — กด "ตรวจสอบ Data Check" ต่อ`,
+    );
+  };
+
+  /** Fill the 7 boxes with what is in the system, so one or two can be replaced and the rest kept. */
+  const useCurrent = () => {
+    if (!current) return;
+    setFiles({ ...current.files });
+    setValidation(null);
+    setStatus('ใส่ข้อมูลที่มีในระบบครบ 7 ช่องแล้ว — เลือกไฟล์ที่แก้ไขแล้วแทนช่องที่ต้องการ แล้วกด "ตรวจสอบ Data Check"');
   };
 
   const runPreview = async () => {
@@ -147,18 +196,57 @@ export function ImportPage({ profile, onCommitted }: { profile: string; onCommit
               }}
             />
           </label>
+          <label
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-sky-700 px-3 py-2 text-sm font-semibold text-white hover:bg-sky-800"
+            title="เลือกได้หลายไฟล์พร้อมกัน ตั้งชื่อไฟล์ตามข้อมูล เช่น teacher.csv, room.csv"
+          >
+            <Upload className="h-4 w-4" /> นำเข้าไฟล์ CSV
+            <input
+              type="file"
+              multiple
+              accept=".csv,text/csv"
+              className="hidden"
+              onChange={(e) => {
+                const list = Array.from(e.target.files ?? []);
+                e.target.value = '';
+                void importCsvFiles(list);
+              }}
+            />
+          </label>
         </div>
       </div>
 
       {status && <div className="rounded-lg border border-indigo-200 bg-indigo-50 p-3 text-sm text-indigo-800">{status}</div>}
       {error && <div className="anim-alert rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
 
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-slate-500">
+          แต่ละช่องดาวน์โหลดข้อมูลที่มีในระบบเป็น Excel หรือ CSV ไปแก้ไขเพิ่มเติมได้ แล้วนำกลับเข้ามาที่ช่องเดิมหรือปุ่มนำเข้าด้านบน
+        </p>
+        <button
+          type="button"
+          disabled={!current}
+          onClick={useCurrent}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          title="ใส่ข้อมูลที่มีในระบบครบ 7 ช่อง แล้วค่อยเปลี่ยนเฉพาะช่องที่แก้ไข"
+        >
+          <RefreshCw className="h-4 w-4" /> ใช้ข้อมูลในระบบทั้ง 7 ช่อง
+        </button>
+      </div>
+
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {FILE_KEYS.map((key) => {
           const fileName = `${key}.csv`;
-          const text = files[fileName] ?? files[key];
+          const text = files[key];
           const loaded = Boolean(text);
-          const rows = text ? text.trim().split('\n').length - 1 : 0;
+          const countRows = (t: string) => t.trim().split('\n').length - 1;
+          const rows = text ? countRows(text) : 0;
+          // What the box downloads: the loaded file, else what is in the system now.
+          const data = text ?? current?.files[key];
+          const stop = (e: React.MouseEvent) => {
+            e.preventDefault();
+            e.stopPropagation();
+          };
           return (
             <label key={key} className={`flex cursor-pointer flex-col justify-between rounded-xl border p-4 transition ${loaded ? 'border-emerald-300 bg-emerald-50/40' : 'border-dashed border-slate-300 bg-white hover:border-indigo-400'}`}>
               <div className="flex items-start justify-between gap-2">
@@ -169,20 +257,39 @@ export function ImportPage({ profile, onCommitted }: { profile: string; onCommit
                 {loaded ? <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" /> : <Upload className="h-4 w-4 shrink-0 text-slate-400" />}
               </div>
               <span className="mt-2 text-xs text-slate-500">
-                <span className="font-mono">{fileName}</span> · {loaded ? `${rows.toLocaleString('th-TH')} แถว พร้อมตรวจสอบ` : 'คลิกเพื่อเลือกไฟล์'}
+                <span className="font-mono">{fileName}</span> ·{' '}
+                {loaded
+                  ? `${rows.toLocaleString('th-TH')} แถว พร้อมตรวจสอบ`
+                  : current?.files[key]
+                    ? `ในระบบ ${countRows(current.files[key]).toLocaleString('th-TH')} แถว · คลิกเพื่อเลือกไฟล์ใหม่`
+                    : 'คลิกเพื่อเลือกไฟล์'}
               </span>
-              {text && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    saveCsv(fileName, text);
-                  }}
-                  className="mt-2 inline-flex w-fit items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                >
-                  <Download className="h-3.5 w-3.5" /> ดาวน์โหลด
-                </button>
+              {data && (
+                <span className="mt-2 flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    disabled={!!busy}
+                    onClick={(e) => {
+                      stop(e);
+                      void download(key, () => api.exportImportExcel({ [key]: data }, key));
+                    }}
+                    title={loaded ? 'ไฟล์ที่เลือกไว้ เป็น Excel' : 'ข้อมูลที่มีในระบบ เป็น Excel'}
+                    className="inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-white px-2 py-1 text-xs font-medium text-emerald-800 hover:bg-emerald-50 disabled:opacity-50"
+                  >
+                    <FileSpreadsheet className="h-3.5 w-3.5" /> {busy === key ? 'กำลังสร้าง…' : 'Excel'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      stop(e);
+                      saveCsv(fileName, data);
+                    }}
+                    title={loaded ? 'ไฟล์ที่เลือกไว้ เป็น CSV' : 'ข้อมูลที่มีในระบบ เป็น CSV'}
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    <Download className="h-3.5 w-3.5" /> CSV
+                  </button>
+                </span>
               )}
               <input type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => void handleFileUpload(key, e.target.files?.[0])} />
             </label>

@@ -2,7 +2,13 @@ import { Suspense, lazy, useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { ReactNode } from 'react';
 import {
+  Archive,
   BookOpen,
+  BookOpenCheck,
+  GraduationCap,
+  History,
+  ShieldCheck,
+  UserCheck,
   FileLock2,
   Moon,
   Sun,
@@ -30,7 +36,9 @@ import { DashboardPage } from './pages/DashboardPage';
 import { LoginPage } from './pages/LoginPage';
 import { NoticeSections, PrivacyPage } from './pages/PrivacyPage';
 import type { AuthSession } from './types/ui';
+import type { PeopleTab } from './pages/PeopleAdminPage';
 
+const BackupPage = lazy(() => import('./pages/BackupPage').then((m) => ({ default: m.BackupPage })));
 const ImportPage = lazy(() => import('./pages/ImportPage').then((m) => ({ default: m.ImportPage })));
 const TimetableViewsPage = lazy(() => import('./pages/TimetableViewsPage').then((m) => ({ default: m.TimetableViewsPage })));
 const ApprovalsPage = lazy(() => import('./pages/ApprovalsPage').then((m) => ({ default: m.ApprovalsPage })));
@@ -54,34 +62,48 @@ const ROLE_MENUS: Partial<Record<AccountRole, string[]>> = {
   student: ['weekly', 'staff', 'privacy'],
 };
 
-const NAV_SECTIONS: Array<{ title: string; items: NavItem[] }> = [
+/** Sidebar: overview on top, then the work in order — data in, scheduling work, results out. */
+const NAV_SECTIONS: Array<{ title: string; en?: string; items: NavItem[] }> = [
   {
-    title: 'หน้าหลัก',
+    title: '',
     items: [{ id: 'dashboard', label: 'ภาพรวมระบบ', icon: <LayoutDashboard className="h-4 w-4" /> }],
   },
   {
-    title: 'ข้อมูล & ประมวลผล AI',
+    title: 'นำเข้าข้อมูล',
+    en: 'Input',
     items: [
       { id: 'import', label: 'นำเข้าข้อมูลครู ห้อง วิชา', icon: <FileSpreadsheet className="h-4 w-4" /> },
+      { id: 'subjects', label: 'รายวิชา', icon: <BookOpen className="h-4 w-4" /> },
+      { id: 'people-teacher', label: 'ข้อมูลครู', icon: <UserCog className="h-4 w-4" /> },
+      { id: 'people-academic', label: 'ข้อมูลฝ่ายวิชาการ', icon: <BookOpenCheck className="h-4 w-4" /> },
+      { id: 'people-student', label: 'ข้อมูลนักเรียน', icon: <GraduationCap className="h-4 w-4" /> },
     ],
   },
   {
-    title: 'ตารางเรียน & คำขอ',
+    title: 'กระบวนการทำงาน',
+    en: 'Process',
     items: [
       { id: 'weekly', label: 'ตารางเรียน แก้ไข & ชดเชย', icon: <CalendarDays className="h-4 w-4" /> },
-      { id: 'views', label: 'ตารางเรียน & ส่งออกรายงาน', icon: <Calendar className="h-4 w-4" /> },
       { id: 'issues', label: 'แจ้งปัญหา / ขอลา', icon: <MessageSquareWarning className="h-4 w-4" /> },
       { id: 'approvals', label: 'อนุมัติการลา & ย้ายคาบ', icon: <ClipboardCheck className="h-4 w-4" /> },
+      { id: 'people-registrations', label: 'อนุมัติการลงทะเบียน', icon: <UserCheck className="h-4 w-4" /> },
+      { id: 'people-accounts', label: 'บัญชีผู้ใช้', icon: <KeyRound className="h-4 w-4" /> },
     ],
   },
   {
-    title: 'ข้อมูลวิทยาลัย',
+    title: 'ผลลัพธ์',
+    en: 'Output',
     items: [
+      { id: 'views', label: 'ตารางเรียน & ส่งออกรายงาน', icon: <Calendar className="h-4 w-4" /> },
       { id: 'staff', label: 'รายชื่อบุคลากร', icon: <Users className="h-4 w-4" /> },
-      { id: 'subjects', label: 'รายวิชา', icon: <BookOpen className="h-4 w-4" /> },
-      { id: 'people', label: 'บุคลากร & บัญชีผู้ใช้', icon: <UserCog className="h-4 w-4" /> },
+      { id: 'people-log', label: 'Log การใช้งาน', icon: <History className="h-4 w-4" /> },
+      { id: 'people-pdpa', label: 'ความยินยอม PDPA', icon: <ShieldCheck className="h-4 w-4" /> },
       { id: 'privacy', label: 'นโยบายความเป็นส่วนตัว', icon: <FileLock2 className="h-4 w-4" /> },
     ],
+  },
+  {
+    title: 'สำรองข้อมูล',
+    items: [{ id: 'backup', label: 'สำรองข้อมูล', icon: <Archive className="h-4 w-4" /> }],
   },
 ];
 
@@ -270,6 +292,8 @@ export function App() {
     switch (page) {
       case 'import':
         return <ImportPage key={scopeKey} profile={profile} onCommitted={onMutated} />;
+      case 'backup':
+        return <BackupPage key={scopeKey} />;
       case 'views':
         return <TimetableViewsPage key={`${scopeKey}-${viewTarget?.id ?? ''}`} profile={profile} initial={viewTarget} />;
       case 'issues':
@@ -282,8 +306,14 @@ export function App() {
         );
       case 'privacy':
         return <PrivacyPage key={scopeKey} signedIn={signedIn} onWithdrawn={() => void handleLogout()} />;
-      case 'people':
-        return <PeopleAdminPage key={scopeKey} isRealAdmin={isRealAdmin} />;
+      case 'people-teacher':
+      case 'people-academic':
+      case 'people-student':
+      case 'people-registrations':
+      case 'people-accounts':
+      case 'people-pdpa':
+      case 'people-log':
+        return <PeopleAdminPage key={scopeKey} isRealAdmin={isRealAdmin} tab={page.slice('people-'.length) as PeopleTab} />;
       case 'subjects':
         return <SubjectsPage key={scopeKey} profile={profile} canAutoPlace={effectiveRole === 'admin'} onNavigate={navigate} onAdded={onMutated} />;
       case 'staff':
@@ -324,11 +354,22 @@ export function App() {
   if (!ready) return <div className="app-root min-h-screen bg-slate-50 p-6"><PageSkeleton /></div>;
   if (!user) return <LoginPage onLoggedIn={handleLoggedIn} />;
 
-  const navSections = NAV_SECTIONS.map((section) => ({ ...section, items: section.items.filter((i) => canSee(i.id)) }))
+  // A student only reads their timetable, so for them it is a result (Output), not work in progress.
+  const weeklyItem = NAV_SECTIONS.flatMap((s) => s.items).find((i) => i.id === 'weekly')!;
+  const sections =
+    effectiveRole === 'student'
+      ? NAV_SECTIONS.map((s) => ({ ...s, items: s.en === 'Output' ? [weeklyItem, ...s.items] : s.items.filter((i) => i.id !== 'weekly') }))
+      : NAV_SECTIONS;
+  const navSections = sections.map((section) => ({ ...section, items: section.items.filter((i) => canSee(i.id)) }))
     .filter((section) => section.items.length > 0)
     .map((section) => (
       <div key={section.title} className="mb-4">
-        <div className="mb-1.5 px-3 text-[11px] font-bold uppercase tracking-wide text-slate-400">{section.title}</div>
+        {section.en && (
+          <div className="mb-1.5 flex items-baseline gap-1.5 px-3">
+            <span className="text-[11px] font-bold uppercase tracking-wide text-indigo-700">{section.en}</span>
+            <span className="text-[11px] font-medium text-slate-400">{section.title}</span>
+          </div>
+        )}
         <div className="space-y-0.5">{section.items.map(navButton)}</div>
       </div>
     ));

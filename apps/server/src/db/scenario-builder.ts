@@ -4,6 +4,7 @@
  * deterministic demo password salts). `generate-scenarios.ts` writes the results to disk.
  */
 import { createHash } from 'node:crypto';
+import type { ScheduleEvaluationContext } from '@ptc/shared';
 import type {
   Account,
   Building,
@@ -1198,11 +1199,31 @@ function csvCell(value: string | number | boolean | null | undefined): string {
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-function toCsv(header: string[], rows: Array<Array<string | number | boolean | null | undefined>>): string {
+export function toCsv(header: string[], rows: Array<Array<string | number | boolean | null | undefined>>): string {
   return [header, ...rows].map((r) => r.map(csvCell).join(',')).join('\n') + '\n';
 }
 
 const slotsCell = (slots: SlotRef[] | null) => (slots ?? []).map((s) => `${s.day}:${s.period}`).join(';');
+
+/** The data now in the database as the same 7 files (backup, or download → edit in Excel → import again). */
+export function contextToDataset7Files(ctx: ScheduleEvaluationContext): Record<Dataset7FileKey, string> {
+  const tables = {
+    time_slots: ctx.timeSlots,
+    departments: ctx.departments,
+    buildings: ctx.buildings,
+    room_types: ctx.roomTypes,
+    rooms: ctx.rooms,
+    staff: ctx.staff,
+    student_groups: ctx.studentGroups,
+    subjects: ctx.subjects,
+    course_offerings: ctx.offerings,
+    offering_groups: ctx.offeringGroups,
+    offering_teachers: ctx.offeringTeachers,
+    teacher_subject_eligibility: ctx.eligibilities,
+    fixed_blocks: ctx.fixedBlocks,
+  } as Partial<ScenarioTables> as ScenarioTables;
+  return scenarioToDataset7Files({ tables } as ScenarioDataset);
+}
 
 /** Render a scenario as the 7 competition CSV files (English headers). */
 export function scenarioToDataset7Files(scenario: ScenarioDataset): Record<Dataset7FileKey, string> {

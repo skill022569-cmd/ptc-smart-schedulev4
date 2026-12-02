@@ -491,7 +491,11 @@ export const api = {
       defaultMapping: Record<string, Record<string, string[]>>;
     }>(`/api/import/templates?set=${set}`),
   /** The loaded 7 files as one .xlsx (one sheet per file). */
-  exportImportExcel: (files: Record<string, string>) => downloadFile('/api/import/excel/export', 'ptc-import-7-files.xlsx', { files }),
+  exportImportExcel: (files: Record<string, string>, name = 'ptc-import-7-files') => downloadFile('/api/import/excel/export', `${name}.xlsx`, { files, name }),
+  /** The data now in the system, as the 7 import files plus the student / ฝ่ายวิชาการ lists (CSV text). */
+  importCurrent: () => rawRequest<{ files: Record<string, string>; people: { student: string; academic: string } }>('/api/import/current'),
+  /** Everything (7 files, people lists, timetable) as one .xlsx or a .zip of CSV files. */
+  backup: (format: 'xlsx' | 'zip') => downloadFile(`/api/import/backup?format=${format}`, format === 'zip' ? 'ptc-backup-csv.zip' : 'ptc-backup.xlsx'),
   /** An .xlsx (base64) → the 7 files as CSV text. */
   importExcel: (data: string) =>
     mutateRequest<{ files: Record<string, string>; people?: { student?: string; academic?: string }; ignored: string[] }>('/api/import/excel/import', { method: 'POST', body: JSON.stringify({ data }) }, true),
