@@ -52,8 +52,11 @@ export async function addSubject(
   actorId: string | null,
 ): Promise<{ subjectId: string; offeringIds: string[]; itemIds: string[] }> {
   const year = mostCommon(ctx.subjects.map((s) => s.curriculumYear)) ?? ctx.term.academicYear;
-  if (ctx.subjects.some((s) => s.subjectCode === input.subjectCode && s.curriculumYear === year)) {
-    throw new Error(`มีรายวิชารหัส ${input.subjectCode} (หลักสูตร ${year}) อยู่แล้ว`);
+  // A subject taken out of the timetable (no offering left) may be added again: its row is reused and rewritten.
+  const existing = ctx.subjects.find((s) => s.subjectCode === input.subjectCode && s.curriculumYear === year);
+  if (existing) {
+    const [stillOffered] = await db.select({ id: courseOfferings.id }).from(courseOfferings).where(eq(courseOfferings.subjectId, existing.id)).limit(1);
+    if (stillOffered) throw new Error(`มีรายวิชารหัส ${input.subjectCode} (หลักสูตร ${year}) อยู่แล้ว`);
   }
   const unknownGroup = input.groupIds.find((g) => !ctx.studentGroups.some((x) => x.id === g));
   if (unknownGroup) throw new Error('ไม่พบกลุ่มเรียนที่เลือก');
@@ -69,7 +72,7 @@ export async function addSubject(
   const roomTypeId = input.roomTypeId ?? existingType?.id ?? newRoomType?.id ?? null;
 
   const periods = input.theoryHours + input.practiceHours;
-  const subjectId = randomUUID();
+  const subjectId = existing?.id ?? randomUUID();
   // One offering (and one tray block) per class: every group on its own, or all groups together.
   const classes = (input.separate && !input.together ? input.groupIds.map((g) => [g]) : [input.groupIds]).map((groupIds) => ({
     groupIds,
@@ -78,6 +81,10 @@ export async function addSubject(
   }));
   await db.transaction(async (tx) => {
     if (newRoomType) await tx.insert(roomTypes).values(newRoomType as never);
+    if (existing) {
+      await tx.delete(teacherSubjectEligibility).where(eq(teacherSubjectEligibility.subjectId, subjectId));
+      await tx.delete(subjects).where(eq(subjects.id, subjectId));
+    }
     await tx.insert(subjects).values({
       id: subjectId,
       subjectCode: input.subjectCode,
