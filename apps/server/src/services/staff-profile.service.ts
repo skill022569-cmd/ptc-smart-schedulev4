@@ -14,6 +14,8 @@ export interface StaffProfile {
   workHistory: string | null;
   expertise: string | null;
   bio: string | null;
+  /** Profile photo as a small data URL (resized in the browser), or null. */
+  photo: string | null;
   updatedAt: string | null;
 }
 
@@ -43,6 +45,13 @@ const ensureTable = () =>
          updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
        ) DEFAULT CHARSET=utf8mb4`,
     )
+    // Older tables were created before the photo column existed.
+    .then(async () => {
+      const [cols] = await pool.query<RowDataPacket[]>(
+        "SELECT COUNT(*) AS n FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'staff_profiles' AND column_name = 'photo'",
+      );
+      if (Number(cols[0]?.n ?? 0) === 0) await pool.query('ALTER TABLE staff_profiles ADD COLUMN photo MEDIUMTEXT NULL');
+    })
     .catch((e) => {
       ensured = null; // retry next time
       throw e;
@@ -56,6 +65,7 @@ const toProfile = (r: RowDataPacket): StaffProfile => ({
   workHistory: r.work_history ?? null,
   expertise: r.expertise ?? null,
   bio: r.bio ?? null,
+  photo: r.photo ?? null,
   updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : null,
 });
 
@@ -66,13 +76,14 @@ export async function getStaffProfile(employeeCode: string): Promise<StaffProfil
 }
 
 /** Short public card fields of every staff member (no email): for the staff directory cards. */
-export async function listStaffCardProfiles(): Promise<Record<string, { nickname: string | null; expertise: string | null; education: string | null }>> {
+type CardProfile = { nickname: string | null; expertise: string | null; education: string | null; photo: string | null };
+export async function listStaffCardProfiles(): Promise<Record<string, CardProfile>> {
   await ensureTable();
   const [rows] = await pool.query<RowDataPacket[]>('SELECT * FROM staff_profiles');
-  const out: Record<string, { nickname: string | null; expertise: string | null; education: string | null }> = {};
+  const out: Record<string, CardProfile> = {};
   for (const r of rows) {
     const pr = toProfile(r);
-    out[String(r.employee_code)] = { nickname: pr.nickname, expertise: pr.expertise, education: pr.education };
+    out[String(r.employee_code)] = { nickname: pr.nickname, expertise: pr.expertise, education: pr.education, photo: pr.photo };
   }
   return out;
 }
@@ -91,6 +102,16 @@ export async function saveStaffProfile(
     `INSERT INTO staff_profiles (employee_code, ${cols.join(', ')}) VALUES (?, ${cols.map(() => '?').join(', ')})
      ON DUPLICATE KEY UPDATE ${cols.map((c) => `${c} = VALUES(${c})`).join(', ')}`,
     [employeeCode, ...values],
+  );
+  return (await getStaffProfile(employeeCode))!;
+}
+
+/** Set or clear the profile photo (a validated image data URL), keeping the other profile fields. */
+export async function saveStaffPhoto(employeeCode: string, photo: string | null): Promise<StaffProfile> {
+  await ensureTable();
+  await pool.query(
+    'INSERT INTO staff_profiles (employee_code, photo) VALUES (?, ?) ON DUPLICATE KEY UPDATE photo = VALUES(photo)',
+    [employeeCode, photo],
   );
   return (await getStaffProfile(employeeCode))!;
 }

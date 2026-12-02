@@ -66,7 +66,7 @@ import type { ExportViewMode } from '../services/export/shared';
 import { DEFAULT_COLUMN_MAPPING, parseDataset7, validateDataset7 } from '../services/import';
 import { dataset7ToXlsx, xlsxToDataset7 } from '../services/import/excel';
 import { saveScheduleVersionAtomic, updateScheduleItemsAtomic } from '../services/occupancy.service';
-import { getItemHistory, getStaffProfile, listStaffCardProfiles, saveStaffProfile } from '../services/staff-profile.service';
+import { getItemHistory, getStaffProfile, listStaffCardProfiles, saveStaffPhoto, saveStaffProfile } from '../services/staff-profile.service';
 import { registerWeeklyRoutes } from './weekly';
 import { registerAdminRoutes } from './admin';
 import {
@@ -1246,6 +1246,28 @@ export function createApiRouter(): Router {
       return;
     }
     res.json({ profile: await saveStaffProfile(code, parsed.data) });
+  });
+
+  // Profile photo: admin / academic office (scheduler) only; a small image data URL resized in the browser.
+  router.put('/staff/:code/photo', async (req: Request, res: Response) => {
+    if (!req.user || req.user.isPublicGuest || !['admin', 'scheduler'].includes(req.user.role)) {
+      res.status(403).json({ error: 'เพิ่มหรือเปลี่ยนรูปโปรไฟล์ได้เฉพาะบัญชีฝ่ายวิชาการและผู้ดูแลระบบ' });
+      return;
+    }
+    const parsed = z
+      .object({ photo: z.string().max(400_000).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/).nullable() })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'รูปไม่ถูกต้อง — ใช้ไฟล์ JPG, PNG หรือ WebP ขนาดไม่เกินประมาณ 300 KB' });
+      return;
+    }
+    const code = strParam(req.params.code);
+    const ws = await loadContextFromDb({});
+    if (!ws.ctx.staff.some((s) => s.employeeCode === code)) {
+      res.status(404).json({ error: 'ไม่พบบุคลากรรหัสนี้' });
+      return;
+    }
+    res.json({ profile: await saveStaffPhoto(code, parsed.data.photo) });
   });
 
   registerWeeklyRoutes(router, strParam);

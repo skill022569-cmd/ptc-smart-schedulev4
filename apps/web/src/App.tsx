@@ -51,7 +51,7 @@ interface NavItem {
 const ROLE_MENUS: Partial<Record<AccountRole, string[]>> = {
   scheduler: ['dashboard', 'weekly', 'views', 'approvals', 'staff', 'subjects', 'privacy'],
   teacher: ['dashboard', 'weekly', 'views', 'staff', 'issues', 'privacy'],
-  student: ['weekly', 'privacy'],
+  student: ['weekly', 'staff', 'privacy'],
 };
 
 const NAV_SECTIONS: Array<{ title: string; items: NavItem[] }> = [
@@ -287,7 +287,7 @@ export function App() {
       case 'subjects':
         return <SubjectsPage key={scopeKey} profile={profile} onNavigate={navigate} onAdded={onMutated} />;
       case 'staff':
-        return <StaffPage key={scopeKey} profile={profile} role={effectiveRole} onOpenTimetable={openTimetable} />;
+        return <StaffPage key={scopeKey} profile={profile} role={effectiveRole} onOpenTimetable={canSee('views') ? openTimetable : undefined} />;
       case 'dashboard':
       default:
         return <DashboardPage key={scopeKey} profile={profile} canSolve={effectiveRole === 'admin'} />;

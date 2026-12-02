@@ -1,11 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BookOpen, GraduationCap, History, Mail, Pencil, Save, X } from 'lucide-react';
+import { BookOpen, Camera, GraduationCap, History, Mail, Pencil, Save, Trash2, X } from 'lucide-react';
 import { DAY_NAMES_TH, type Staff } from '@ptc/shared';
 import { api, type StaffHistoryEntry, type StaffProfile } from '../lib/api';
 import type { ScheduleWorkspacePayload } from '../types/ui';
 
 type Ctx = ScheduleWorkspacePayload['context'];
-type Editable = Omit<StaffProfile, 'employeeCode' | 'updatedAt'>;
+type Editable = Omit<StaffProfile, 'employeeCode' | 'updatedAt' | 'photo'>;
+
+/** Crop to a centred square and resize to 256 px JPEG in the browser, so uploads stay small. */
+async function toSquarePhoto(file: File): Promise<string> {
+  const img = await createImageBitmap(file);
+  const side = Math.min(img.width, img.height);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 256;
+  canvas.getContext('2d')!.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 256, 256);
+  return canvas.toDataURL('image/jpeg', 0.85);
+}
 const EMPTY: Editable = { nickname: '', email: '', education: '', workHistory: '', expertise: '', bio: '' };
 const DAY_SHORT: Record<number, string> = { 1: 'จ.', 2: 'อ.', 3: 'พ.', 4: 'พฤ.', 5: 'ศ.', 6: 'ส.', 7: 'อา.' };
 const slot = (s: StaffHistoryEntry['before']) =>
@@ -101,6 +111,19 @@ export function StaffProfilePanel({
     setErr('');
     setEditing(true);
   };
+  const setPhoto = async (file: File | null) => {
+    setSaving(true);
+    setErr('');
+    try {
+      if (file && !/^image\/(jpeg|png|webp)$/.test(file.type)) throw new Error('ใช้ไฟล์รูป JPG, PNG หรือ WebP');
+      const r = await api.saveStaffPhoto(staff.employeeCode, file ? await toSquarePhoto(file) : null);
+      setProfile(r.profile);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'บันทึกรูปไม่สำเร็จ');
+    } finally {
+      setSaving(false);
+    }
+  };
   const save = async () => {
     setSaving(true);
     setErr('');
@@ -126,8 +149,34 @@ export function StaffProfilePanel({
             </button>
           </div>
           <div className="flex items-center gap-4">
-            <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-full border-4 border-gold-400 bg-white text-2xl font-bold text-indigo-800">
-              {initials}
+            <div className="flex shrink-0 flex-col items-center gap-1.5">
+              {profile?.photo ? (
+                <img src={profile.photo} alt={`รูปโปรไฟล์ ${staff.fullName}`} className="h-20 w-20 rounded-full border-4 border-gold-400 bg-white object-cover" />
+              ) : (
+                <div className="flex h-20 w-20 items-center justify-center rounded-full border-4 border-gold-400 bg-white text-2xl font-bold text-indigo-800">{initials}</div>
+              )}
+              {canEdit && (
+                <div className="flex gap-1">
+                  <label className={`inline-flex cursor-pointer items-center gap-1 rounded-md bg-white/15 px-2 py-0.5 text-[11px] font-medium hover:bg-white/25 ${saving ? 'pointer-events-none opacity-60' : ''}`}>
+                    <Camera className="h-3.5 w-3.5" /> {profile?.photo ? 'เปลี่ยนรูป' : 'เพิ่มรูป'}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      className="sr-only"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0] ?? null;
+                        e.target.value = '';
+                        if (f) void setPhoto(f);
+                      }}
+                    />
+                  </label>
+                  {profile?.photo && (
+                    <button type="button" disabled={saving} onClick={() => void setPhoto(null)} className="rounded-md bg-white/15 p-1 hover:bg-white/25" aria-label="ลบรูปโปรไฟล์">
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
             <div className="min-w-0">
               <h2 className="text-xl font-bold">

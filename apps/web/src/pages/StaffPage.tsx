@@ -8,7 +8,7 @@ import type { ScheduleWorkspacePayload } from '../types/ui';
 
 const STAFF_TYPE_TH: Record<string, string> = { teacher: 'ครูผู้สอน', guest_lecturer: 'ครูพิเศษ', staff: 'บุคลากรสนับสนุน' };
 const EXEC = 'ผู้บริหาร';
-type CardProfile = { nickname: string | null; expertise: string | null; education: string | null };
+type CardProfile = { nickname: string | null; expertise: string | null; education: string | null; photo: string | null };
 
 const isExecutive = (position: string | null) => /ผู้อำนวยการ/.test(position ?? '');
 const initialOf = (name: string) => name.replace(/^(นางสาว|นาง|นาย|ดร\.|ว่าที่ร้อยตรี|น\.ส\.)\s*/, '').charAt(0);
@@ -159,14 +159,18 @@ export function StaffPage({
               }`}
             >
               <div className="flex gap-3">
-                <span aria-hidden className="grid h-14 w-14 shrink-0 place-items-center rounded-full border-2 border-gold-500 bg-white text-xl font-bold text-indigo-700">
-                  {initialOf(s.fullName)}
-                </span>
+                {p?.photo ? (
+                  <img src={p.photo} alt="" className="h-14 w-14 shrink-0 rounded-full border-2 border-gold-500 bg-white object-cover" />
+                ) : (
+                  <span aria-hidden className="grid h-14 w-14 shrink-0 place-items-center rounded-full border-2 border-gold-500 bg-white text-xl font-bold text-indigo-700">
+                    {initialOf(s.fullName)}
+                  </span>
+                )}
                 <div className="min-w-0">
                   <h2 className="font-bold leading-snug text-slate-900">{s.fullName}</h2>
                   <p className="text-sm font-semibold text-indigo-700">{s.position ?? STAFF_TYPE_TH[s.staffType ?? 'teacher']}</p>
                   <p className="text-xs text-slate-500">
-                    แผนกวิชา {s.dept.replace(/^แผนกวิชา\s*/, '')}
+                    {/^(ฝ่าย|งาน|แผนกวิชา)/.test(s.dept) ? s.dept : `แผนกวิชา ${s.dept}`}
                     {p?.nickname ? ` · ชื่อเล่น ${p.nickname}` : ''}
                   </p>
                 </div>

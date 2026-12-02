@@ -41,6 +41,8 @@ export interface StaffProfile {
   workHistory: string | null;
   expertise: string | null;
   bio: string | null;
+  /** Small image data URL, or null. */
+  photo: string | null;
   updatedAt: string | null;
 }
 type SlotSnapshot = { dayOfWeek: number | null; startPeriod: number | null; status?: string; isLocked?: boolean } | null;
@@ -514,7 +516,7 @@ export const api = {
   directoryList: (kind: 'student' | 'academic') =>
     cachedGet<{ people: Array<{ code: string; fullName: string; groupCode: string | null; position: string | null }> }>(`/api/directory/list?kind=${kind}`),
   staffCards: () =>
-    cachedGet<{ profiles: Record<string, { nickname: string | null; expertise: string | null; education: string | null }> }>('/api/staff/cards'),
+    cachedGet<{ profiles: Record<string, { nickname: string | null; expertise: string | null; education: string | null; photo: string | null }> }>('/api/staff/cards'),
   setAdvisor: (groupId: string, staffId: string | null) =>
     mutateRequest<{ ok: true; createdOffering: boolean; messageTh: string }>(`/api/groups/${encodeURIComponent(groupId)}/advisor`, {
       method: 'PUT',
@@ -522,7 +524,9 @@ export const api = {
     }),
   staffProfile: (employeeCode: string) =>
     rawRequest<{ profile: StaffProfile | null; history: StaffHistoryEntry[] }>(`/api/staff/${encodeURIComponent(employeeCode)}/profile`),
-  saveStaffProfile: (employeeCode: string, profile: Omit<StaffProfile, 'employeeCode' | 'updatedAt'>) =>
+  saveStaffPhoto: (employeeCode: string, photo: string | null) =>
+    mutateRequest<{ profile: StaffProfile }>(`/api/staff/${encodeURIComponent(employeeCode)}/photo`, { method: 'PUT', body: JSON.stringify({ photo }) }),
+  saveStaffProfile: (employeeCode: string, profile: Omit<StaffProfile, 'employeeCode' | 'updatedAt' | 'photo'>) =>
     mutateRequest<{ profile: StaffProfile }>(
       `/api/staff/${encodeURIComponent(employeeCode)}/profile`,
       { method: 'PUT', body: JSON.stringify(profile) },

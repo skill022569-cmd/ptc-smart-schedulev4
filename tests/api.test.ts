@@ -75,6 +75,13 @@ describe('Phase 5 — Exports, Slot Occupancy Builder & Express REST API', () =>
       const teacherAsAdmin = await fetch(`${base}/auth/me`, { headers: { ...asRole('teacher'), 'x-demo-role': 'admin' } });
       expect(((await teacherAsAdmin.json()) as { user: { role: string } }).user.role).toBe('teacher');
       expect((await fetch(`${base}/import/templates`, { headers: asRole('teacher') })).status).toBe(403);
+      // Profile photos: only admin / academic office may change them (checked before any DB write).
+      const photoBody = JSON.stringify({ photo: 'data:image/jpeg;base64,AAAA' });
+      for (const role of ['teacher', 'student'] as const) {
+        expect((await fetch(`${base}/staff/T001/photo`, { method: 'PUT', headers: { ...asRole(role), 'Content-Type': 'application/json' }, body: photoBody })).status).toBe(403);
+      }
+      expect((await fetch(`${base}/staff/T001/photo`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: photoBody })).status).not.toBe(200);
+      expect((await fetch(`${base}/staff/T001/photo`, { method: 'PUT', headers: { ...admin, 'Content-Type': 'application/json' }, body: JSON.stringify({ photo: 'javascript:alert(1)' }) })).status).toBe(400);
       expect((await fetch(`${base}/runs`, { method: 'POST', headers: { ...asRole('teacher'), 'Content-Type': 'application/json' }, body: '{}' })).status).toBe(403);
       const adminAsStudent = await fetch(`${base}/auth/me`, { headers: { ...admin, 'x-demo-role': 'student' } });
       expect(((await adminAsStudent.json()) as { user: { role: string; actualRole: string } }).user).toMatchObject({ role: 'student', actualRole: 'admin' });
