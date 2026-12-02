@@ -11,7 +11,7 @@ import { buildScheduleTasks, taskNaturalKey } from '../tasks';
 import { SolverBoard } from '../feasibility';
 import { findBestCandidate, type SolverOutput } from '../algorithms/greedy';
 import { solveCsp } from '../algorithms/csp';
-import { isPinnedScoutItem } from '../scout';
+import { isPinnedScoutItem, isTogetherActivity } from '../scout';
 
 export interface RepairResult {
   output: SolverOutput;
@@ -76,7 +76,8 @@ export function runRepair(
   }
 
   // Year-1 scout periods stay where they are, whatever else has to move.
-  const scoutIds = new Set(ctx.items.filter((i) => isPinnedScoutItem(ctx, i)).map((i) => i.id));
+  // ...and so do "เรียนพร้อมกันทุกห้อง" activities pinned for all their groups.
+  const scoutIds = new Set(ctx.items.filter((i) => isPinnedScoutItem(ctx, i) || (i.isLocked && isTogetherActivity(ctx, i.offeringId))).map((i) => i.id));
   const lockedIds = new Set<string>();
   const repairedItems: ScheduleItem[] = ctx.items.map((item) => {
     const keepLocked = !badIds.has(item.id) || scoutIds.has(item.id);

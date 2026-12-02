@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BookPlus, Search, Wand2 } from 'lucide-react';
+import { AlertTriangle, BookPlus, RefreshCw, Search, Wand2 } from 'lucide-react';
 import { ROOM_TYPE_LABELS_TH, roomTypeLabelTh } from '@ptc/shared';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { api, type NewSubject } from '../lib/api';
@@ -17,6 +17,7 @@ const blank = (): Omit<NewSubject, 'staffId'> & { staffId: string } => ({
   roomTypeCode: null,
   groupIds: [],
   separate: false,
+  together: false,
   staffId: '',
 });
 
@@ -42,6 +43,9 @@ export function SubjectsPage({
   /** Tray blocks of the subject just added (for "จัดลงตารางอัตโนมัติ"). */
   const [justAdded, setJustAdded] = useState<string[]>([]);
   const [placing, setPlacing] = useState(false);
+  /** Blocks auto-place could not fit: offer a full re-schedule (after a warning). */
+  const [stuck, setStuck] = useState(0);
+  const [confirmResolve, setConfirmResolve] = useState(false);
   const load = (force = false) => api.scheduleLatest(profile, force).then(setData, (e) => setErr(e instanceof Error ? e.message : String(e)));
   useEffect(() => {
     void load();
@@ -76,7 +80,7 @@ export function SubjectsPage({
     try {
       const added = await api.addSubject({ ...form, subjectCode: form.subjectCode.trim(), subjectName: form.subjectName.trim() });
       setJustAdded(added.itemIds);
-      const blocks = form.separate ? form.groupIds.length : 1;
+      const blocks = form.separate && !form.together ? form.groupIds.length : 1;
       setMsg(`เพิ่ม ${form.subjectCode} ${form.subjectName} แล้ว — ${blocks > 1 ? `${blocks} บล็อก (กลุ่มละ 1)` : 'บล็อกนี้'}รออยู่ใน "ถาดคาบรอจัด" ของเมนูตารางเรียน`);
       setForm(blank());
       onAdded();
@@ -97,14 +101,34 @@ export function SubjectsPage({
     try {
       const r = await api.autoPlace(versionId, itemIds);
       setJustAdded([]);
+      setStuck(r.failed.length);
       setMsg(
         r.placed.length === 0
-          ? 'ไม่มีช่องว่างที่ลงได้โดยไม่ชนกัน — วางเองได้จากถาดคาบรอจัดในหน้าตารางเรียน'
+          ? 'ไม่มีช่องว่างที่ลงได้โดยไม่ชนกับคาบอื่น — กด "จัดตารางใหม่ทั้งหมด" เพื่อให้ระบบจัดใหม่โดยใส่วิชานี้ด้วย'
           : `จัดลงตารางอัตโนมัติแล้ว ${r.placed.length} บล็อก${r.failed.length ? ` · ลงไม่ได้ ${r.failed.length} บล็อก (ยังอยู่ในถาดคาบรอจัด)` : ''}`,
       );
       onAdded();
       await load(true);
     } catch (e2) {
+      setErr(e2 instanceof Error ? e2.message : String(e2));
+    } finally {
+      setPlacing(false);
+    }
+  };
+  /** Re-run the whole schedule so blocks that fit nowhere get a slot (together-activities are locked in first). */
+  const resolveAll = async () => {
+    setConfirmResolve(false);
+    setPlacing(true);
+    setErr('');
+    setMsg('กำลังจัดตารางใหม่ทั้งหมด… อาจใช้เวลาประมาณ 1 นาที');
+    try {
+      const r = await api.runSolver({ algorithm: 'csp_ga', profileName: profile, seed: 2026, maxIterations: 12, timeLimitSec: 45 });
+      setStuck(0);
+      setMsg(`จัดตารางใหม่ทั้งหมดแล้ว (${r.versionName}) · ผิดเงื่อนไขบังคับ ${r.report.hardCount} รายการ`);
+      onAdded();
+      await load(true);
+    } catch (e2) {
+      setMsg('');
       setErr(e2 instanceof Error ? e2.message : String(e2));
     } finally {
       setPlacing(false);
@@ -159,6 +183,16 @@ export function SubjectsPage({
                 <Wand2 className="h-3.5 w-3.5" /> {placing ? 'กำลังจัด…' : 'จัดลงตารางอัตโนมัติ'}
               </button>
             )}
+            {canAutoPlace && stuck > 0 && (
+              <button
+                type="button"
+                disabled={placing}
+                onClick={() => setConfirmResolve(true)}
+                className="inline-flex items-center gap-1 rounded-md bg-rose-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-rose-800 disabled:opacity-50"
+              >
+                <RefreshCw className="h-3.5 w-3.5" /> จัดตารางใหม่ทั้งหมด
+              </button>
+            )}
             <button type="button" onClick={() => onNavigate('weekly')} className="rounded-md bg-emerald-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-800">
               {justAdded.length > 0 ? 'ไปวางลงตารางเอง' : 'ไปดูตาราง'}
             </button>
@@ -166,6 +200,35 @@ export function SubjectsPage({
         </div>
       )}
       {err && <div className="anim-alert rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{err}</div>}
+
+      {confirmResolve && (
+        <div className="anim-fade fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true" aria-labelledby="resolve-title">
+          <div className="anim-pop w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+            <h2 id="resolve-title" className="flex items-center gap-2 text-lg font-bold text-slate-900">
+              <AlertTriangle className="h-5 w-5 text-amber-500" /> จัดตารางใหม่ทั้งหมด?
+            </h2>
+            <div className="mt-3 space-y-2 text-sm text-slate-700">
+              <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 font-medium text-amber-900">
+                หมายเหตุ: ถ้ากดยืนยัน ตารางเรียนจะเริ่มจัดใหม่ทั้งหมดตั้งแต่ต้น ไม่ใช่แค่วิชาที่เพิ่ม
+              </p>
+              <ul className="list-disc space-y-1 pl-5 text-xs text-slate-600">
+                <li>ทุกวิชาอาจได้วัน คาบ และห้องใหม่ รวมถึงคาบที่เคยย้าย แบ่ง หรือล็อกไว้เอง</li>
+                <li>การเปลี่ยนแปลงรายสัปดาห์ (ย้ายเฉพาะสัปดาห์ งดสอน ชดเชย ลบคาบ) ผูกกับตารางเดิม จะไม่ตามไปตารางใหม่</li>
+                <li>กิจกรรมที่เรียนพร้อมกันทุกห้องและลูกเสือ ถูกล็อกคาบไว้ก่อน แล้วจัดวิชาอื่นรอบ ๆ</li>
+                <li>ตารางเดิมยังเก็บไว้เป็นเวอร์ชันเก่า</li>
+              </ul>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" onClick={() => setConfirmResolve(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium">
+                ยกเลิก
+              </button>
+              <button type="button" onClick={() => void resolveAll()} className="rounded-lg bg-rose-700 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-800">
+                ยืนยัน จัดตารางใหม่ทั้งหมด
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1fr_24rem]">
         <div className="space-y-2">
@@ -297,12 +360,18 @@ export function SubjectsPage({
             <fieldset className="space-y-1 text-xs">
               <legend className="text-sm font-medium text-slate-700">เลือก {form.groupIds.length} กลุ่ม — จัดสอนแบบ</legend>
               <label className="flex items-start gap-1.5">
-                <input type="radio" name="separate" checked={form.separate} onChange={() => setForm({ ...form, separate: true })} className="mt-0.5" />
+                <input type="radio" name="separate" checked={form.separate && !form.together} onChange={() => setForm({ ...form, separate: true, together: false })} className="mt-0.5" />
                 <span>แยกสอนทีละกลุ่ม — แต่ละกลุ่มได้คาบของตัวเอง ({form.groupIds.length} บล็อก)</span>
               </label>
               <label className="flex items-start gap-1.5">
-                <input type="radio" name="separate" checked={!form.separate} onChange={() => setForm({ ...form, separate: false })} className="mt-0.5" />
+                <input type="radio" name="separate" checked={!form.separate && !form.together} onChange={() => setForm({ ...form, separate: false, together: false })} className="mt-0.5" />
                 <span>เรียนรวมกันในคาบเดียวกัน (1 บล็อก ห้องต้องจุนักเรียนทุกกลุ่ม)</span>
+              </label>
+              <label className="flex items-start gap-1.5 rounded-md bg-gold-100 px-1.5 py-1">
+                <input type="radio" name="separate" checked={form.together} onChange={() => setForm({ ...form, separate: false, together: true, category: 'activity' })} className="mt-0.5" />
+                <span>
+                  <b>เรียนพร้อมกันทุกห้อง (กิจกรรม)</b> — ทุกกลุ่มที่เลือกอยู่คาบเดียวกัน ระบบล็อกคาบนี้ไว้ก่อนแล้วจัดวิชาอื่นรอบ ๆ เมื่อจัดตารางใหม่ ใช้โดม/ลานกิจกรรม
+                </span>
               </label>
             </fieldset>
           )}
@@ -318,7 +387,7 @@ export function SubjectsPage({
             </select>
           </label>
           <p className="text-[11px] text-slate-500">
-            ระบบสร้าง{form.separate && form.groupIds.length > 1 ? ` ${form.groupIds.length} บล็อก บล็อกละ` : 'บล็อก'} {form.theoryHours + form.practiceHours} คาบต่อสัปดาห์ไว้ในถาดคาบรอจัด แบ่งเป็นช่วงย่อยได้จากหน้าตารางเรียน
+            ระบบสร้าง{form.separate && !form.together && form.groupIds.length > 1 ? ` ${form.groupIds.length} บล็อก บล็อกละ` : 'บล็อก'} {form.theoryHours + form.practiceHours} คาบต่อสัปดาห์ไว้ในถาดคาบรอจัด แบ่งเป็นช่วงย่อยได้จากหน้าตารางเรียน
           </p>
           <button type="submit" disabled={busy} className="w-full rounded-lg bg-indigo-700 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-800 disabled:opacity-50">
             {busy ? 'กำลังเพิ่ม…' : 'เพิ่มรายวิชา'}

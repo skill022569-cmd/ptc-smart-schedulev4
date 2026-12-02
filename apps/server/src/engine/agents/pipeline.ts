@@ -14,7 +14,7 @@ import { solveGreedy, type SolverOutput } from '../algorithms/greedy';
 import { solveCsp } from '../algorithms/csp';
 import { solveCspGa } from '../algorithms/genetic';
 import { solveCspSa } from '../algorithms/annealing';
-import { pinScoutPeriods } from '../scout';
+import { pinScoutPeriods, pinTogetherActivities } from '../scout';
 
 export interface PipelineInput {
   ctx: ScheduleEvaluationContext;
@@ -68,6 +68,8 @@ export function runAgenticPipeline(input: PipelineInput): PipelineResult {
   const agentLog: AgentLogEntry[] = [];
   // Year-1 scouts: one shared, locked slot for every department, placed before anything else.
   input = { ...input, ctx: pinScoutPeriods(input.ctx, versionId) };
+  // "เรียนพร้อมกันทุกห้อง" activities: one locked slot for all their groups, before anything else is placed.
+  input = { ...input, ctx: pinTogetherActivities(input.ctx, versionId) };
 
   // 1. Planner
   const planner = runPlanner(input.ctx);

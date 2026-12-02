@@ -329,6 +329,8 @@ export interface NewSubject {
   groupIds: string[];
   /** Each group gets its own class instead of studying together. */
   separate: boolean;
+  /** "เรียนพร้อมกันทุกห้อง": one activity for all the groups at the same time, kept in one slot on re-schedule. */
+  together: boolean;
   staffId: string;
 }
 

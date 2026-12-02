@@ -34,6 +34,8 @@ export const NewSubjectSchema = z
     groupIds: z.array(z.string().min(1)).min(1).max(300),
     /** true = each group gets its own class (own block in the tray); false = the groups study together. */
     separate: z.boolean().optional().default(false),
+    /** "เรียนพร้อมกันทุกห้อง": one activity for all the chosen groups in the same slot, locked in place on every re-schedule. */
+    together: z.boolean().optional().default(false),
     staffId: z.string().min(1),
   })
   .refine((v) => v.theoryHours + v.practiceHours >= 1, { message: 'ต้องมีชั่วโมงเรียนอย่างน้อย 1 คาบต่อสัปดาห์' });
@@ -69,7 +71,7 @@ export async function addSubject(
   const periods = input.theoryHours + input.practiceHours;
   const subjectId = randomUUID();
   // One offering (and one tray block) per class: every group on its own, or all groups together.
-  const classes = (input.separate ? input.groupIds.map((g) => [g]) : [input.groupIds]).map((groupIds) => ({
+  const classes = (input.separate && !input.together ? input.groupIds.map((g) => [g]) : [input.groupIds]).map((groupIds) => ({
     groupIds,
     offeringId: randomUUID(),
     itemId: versionId ? randomUUID() : null,
@@ -95,7 +97,7 @@ export async function addSubject(
         id: c.offeringId,
         termId: ctx.term.id,
         subjectId,
-        offeringType: 'regular',
+        offeringType: input.together && c.groupIds.length > 1 ? 'activity' : 'regular',
         periodsPerWeek: periods,
         splitPattern: [periods],
         roomTypeId,
