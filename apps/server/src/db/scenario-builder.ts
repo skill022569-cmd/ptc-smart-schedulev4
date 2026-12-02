@@ -1133,7 +1133,8 @@ export function buildMidCollege(): ScenarioDataset {
     ['science', 3],
     ['social', 2],
     ['pe', 2],
-    ['business', 1],
+    // Two: with one, that teacher alone covers every group's business subjects (25 periods > the 24 limit).
+    ['business', 2],
   ];
   for (const [discipline, count] of generalPlan) {
     for (let i = 0; i < count; i++) {

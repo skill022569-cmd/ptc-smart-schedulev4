@@ -7,7 +7,7 @@ describe('mid-size demo college (downloadable Excel workbook)', () => {
   it('has every department, a homeroom advisor per group, and solves with Hard = 0 and nothing unplaced', () => {
     const q = buildMidCollege();
     expect(q.tables.student_groups).toHaveLength(25);
-    expect(q.tables.staff).toHaveLength(50);
+    expect(q.tables.staff).toHaveLength(51);
     expect(q.tables.student_groups.every((g) => g.advisorStaffId && g.lunchPeriod === 5)).toBe(true);
     expect(q.tables.room_types.some((t) => t.code === 'dome')).toBe(true);
 
@@ -41,10 +41,11 @@ describe('demo-data/ptc-demo-college.xlsx round trip (what the import page does)
 
     const bundle = parseDataset7(book.files);
     const validation = validateDataset7(bundle);
-    expect(validation.issues.filter((i) => i.severity === 'error')).toEqual([]);
+    // Clean pass: no errors and no warnings (e.g. a teacher whose sole-teacher load is over the weekly limit).
+    expect(validation.issues.filter((i) => i.severity !== 'info')).toEqual([]);
 
     const t = buildDataset7Tables(bundle, 'demo');
-    expect(t.staff).toHaveLength(62);
+    expect(t.staff).toHaveLength(63);
     expect(t.staff.find((s) => s.employeeCode === 'D001')?.position).toBe('ผู้อำนวยการวิทยาลัยการอาชีพโพนทอง');
     expect(t.departments.map((d) => d.name)).toEqual(expect.arrayContaining(['ฝ่ายบริหาร', 'ฝ่ายวิชาการ', 'แผนกวิชา การบัญชี']));
     expect(t.studentGroups.every((g) => g.advisorStaffId)).toBe(true);
