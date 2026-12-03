@@ -132,6 +132,31 @@ export async function deletePerson(code: string, actorId: string): Promise<void>
   } as never);
 }
 
+/** Admin removes several students / ฝ่ายวิชาการ of one kind at once; each removed row is kept in audit_logs. */
+export async function deletePeople(kind: DirectoryKind, codes: string[], actorId: string): Promise<{ deleted: number }> {
+  await ensurePeopleTables();
+  const wanted = [...new Set(codes.map((c) => c.trim()).filter(Boolean))];
+  if (wanted.length === 0) throw new Error('ไม่ได้เลือกรายชื่อ');
+  const [rows] = await pool.query<RowDataPacket[]>('SELECT * FROM people_directory WHERE kind = ? AND code IN (?)', [kind, wanted]);
+  if (rows.length === 0) throw new Error('ไม่พบรหัสที่เลือก');
+  const found = rows.map((r) => String(r.code));
+  await pool.query('DELETE FROM people_directory WHERE kind = ? AND code IN (?)', [kind, found]);
+  for (let i = 0; i < rows.length; i += 500) {
+    await db.insert(auditLogs).values(
+      rows.slice(i, i + 500).map((row) => ({
+        id: randomUUID(),
+        accountId: actorId.slice(0, 36),
+        action: 'delete_person',
+        entity: 'people_directory',
+        entityId: String(row.code).slice(0, 36),
+        beforeData: { ...toEntry(row), source: row.source ?? null },
+        afterData: null,
+      })) as never,
+    );
+  }
+  return { deleted: rows.length };
+}
+
 /** A simple CSV (no quoted commas, as the sample files): `col(...names)` finds a header, `rows` are trimmed cells. */
 export function csvTable(csv: string) {
   const lines = csv.replace(/^\uFEFF/, '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);

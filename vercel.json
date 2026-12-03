@@ -10,6 +10,10 @@
       "includeFiles": "{apps/server/assets/**,scenarios/**,pnpm-workspace.yaml}"
     }
   },
+  "crons": [
+    { "path": "/api/backups/auto?round=1", "schedule": "5 22 * * *" },
+    { "path": "/api/backups/auto?round=2", "schedule": "5 15 * * *" }
+  ],
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api/index.mjs" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }

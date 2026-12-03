@@ -26,7 +26,6 @@ import {
 import { db, pool, testConnection } from '../db/client';
 import { resolveProjectFile } from '../db/env';
 import { contextToDataset7Files, scenarioToDataset7Files, toCsv } from '../db/scenario-builder';
-import JSZip from 'jszip';
 import {
   accounts,
   challengeRules,
@@ -68,6 +67,8 @@ import { saveScheduleVersionAtomic, updateScheduleItemsAtomic } from '../service
 import { getItemHistory, getStaffProfile, listStaffCardProfiles, saveStaffPhoto, saveStaffProfile } from '../services/staff-profile.service';
 import { registerWeeklyRoutes } from './weekly';
 import { registerAdminRoutes } from './admin';
+import { registerBackupCronRoute, registerBackupRoutes } from './backup';
+import { buildBackupFiles } from '../services/backup.service';
 import {
   commitDataset7ToDb,
   evaluateWorkspaceCached,
@@ -293,6 +294,9 @@ export function createApiRouter(): Router {
     res.json({ token, user: { ...userPayload, isPublicGuest: false } });
   });
 
+  // Twice-a-day auto backup (Vercel cron); guarded by CRON_SECRET, not by a login.
+  registerBackupCronRoute(router);
+
   // Everything below needs a signed-in account.
   router.use((req: Request, res: Response, next) => {
     if (!req.user) return void res.status(401).json({ error: 'กรุณาเข้าสู่ระบบ' });
@@ -514,25 +518,12 @@ export function createApiRouter(): Router {
   router.get('/import/backup', async (req: Request, res: Response) => {
     const zip = req.query.format === 'zip';
     try {
-      const { ws, files, people } = await currentData();
-      const timetable = exportCompetitionOutputCsv(ws.ctx);
-      const date = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Bangkok' });
+      const built = await buildBackupFiles();
+      const file = zip ? built.zip : built.xlsx;
       await logActivity(req, 'backup', { format: zip ? 'zip' : 'xlsx' });
-      if (zip) {
-        const z = new JSZip();
-        const bom = '﻿';
-        for (const [key, text] of Object.entries(files)) z.file(`${key}.csv`, bom + text);
-        z.file('students.csv', bom + people.student);
-        z.file('academic.csv', bom + people.academic);
-        z.file('output.csv', timetable);
-        res.setHeader('Content-Type', 'application/zip');
-        res.setHeader('Content-Disposition', `attachment; filename="ptc-backup-${date}-csv.zip"`);
-        return void res.send(await z.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
-      }
-      const buf = await dataset7ToXlsx(files, people, [['ตารางเรียน (output)', timetable.toString('utf8')]]);
-      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-      res.setHeader('Content-Disposition', `attachment; filename="ptc-backup-${date}.xlsx"`);
-      res.send(buf);
+      res.setHeader('Content-Type', zip ? 'application/zip' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="${file.name}"`);
+      res.send(file.data);
     } catch (e) {
       res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
     }
@@ -1399,6 +1390,7 @@ export function createApiRouter(): Router {
 
   registerWeeklyRoutes(router, strParam);
   registerAdminRoutes(router, strParam);
+  registerBackupRoutes(router, strParam);
 
   // Activity of every account (sign-ins, changes, PDPA access): admin only.
   router.get('/admin/logs', async (req: Request, res: Response) => {
