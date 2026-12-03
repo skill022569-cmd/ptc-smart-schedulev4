@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { evaluateSchedule, isPracticeSegment, type ChallengeRule } from '../packages/shared/src';
 import { applyChallengeRules, hasChallengeRulesApplied, runAgenticPipeline } from '../apps/server/src/engine';
-import { ev, keysOf, world } from './constraints/fixtures';
+import { ev, keysOf, withHomeroom, world } from './constraints/fixtures';
 
 const rule = (ruleType: string, target: ChallengeRule['target'], params: ChallengeRule['params']): ChallengeRule => ({
   id: `r-${ruleType}`,
@@ -83,6 +83,15 @@ describe('Saved scheduling rules', () => {
     expect(ruled.items.some((i) => i.id === 'old')).toBe(false);
     // the caller's context is untouched
     expect(w.ctx.offerings.filter((o) => o.subjectId === 'SUB_TH')).toHaveLength(2);
+  });
+
+  it('keeps homeroom per group even when one advisor has several groups', () => {
+    const w = withHomeroom(world().only('O_TH_G1', 'O_TH_G2'));
+    w.offering({ id: 'O_HR_G2', subject: 'SUB_HR', groups: ['G2'], ppw: 1, type: 'activity', teachers: ['T1'] });
+    w.group('G2').advisorStaffId = 'T1';
+    const ruled = applyChallengeRules(w.ctx, [rule('combine_same_subject', { staff_ids: ['T1'] }, {})]);
+    expect(ruled.offerings.filter((o) => o.subjectId === 'SUB_HR')).toHaveLength(2);
+    expect(ruled.offerings.filter((o) => o.subjectId === 'SUB_TH')).toHaveLength(1);
   });
 
   it('only merges offerings of the targeted teacher', () => {

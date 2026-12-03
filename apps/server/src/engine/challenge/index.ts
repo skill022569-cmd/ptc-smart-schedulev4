@@ -1,5 +1,6 @@
 import {
   evaluateSchedule,
+  isHomeroomSubject,
   renderMessageTh,
   type ChallengeRule,
   type ConstraintCode,
@@ -103,9 +104,12 @@ function combineSameSubject(
   const groupsOf = new Map<string, string[]>();
   for (const og of next.offeringGroups) groupsOf.set(og.offeringId, [...(groupsOf.get(og.offeringId) ?? []), og.groupId]);
 
+  const subjectById = new Map(next.subjects.map((s) => [s.id, s]));
   const buckets = new Map<string, string[]>();
   for (const o of next.offerings) {
     if (o.termId !== next.term.id || o.offeringType === 'split' || o.offeringType === 'elective_section') continue;
+    // Homeroom stays per group: each class meets its advisor on its own.
+    if (isHomeroomSubject(subjectById.get(o.subjectId))) continue;
     const teachers = [...(teachersOf.get(o.id) ?? [])].sort();
     if (teachers.length === 0) continue;
     if (!target.all && staffKeys.size > 0 && !teachers.some((t) => staffMatch.has(t))) continue;
