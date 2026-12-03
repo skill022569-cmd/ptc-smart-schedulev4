@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, Printer, RefreshCw, Search } from 'lucide-react';
-import { DAY_NAMES_TH, formatSlotTimeTh } from '@ptc/shared';
+import { DAY_NAMES_TH, formatSlotTimeTh, isClosedRoom } from '@ptc/shared';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { PrintPortal } from '../components/PrintPortal';
 import { TimetableSheet } from '../components/TimetableSheet';
@@ -82,7 +82,7 @@ export function TimetableViewsPage({ profile, initial = null }: { profile: strin
     setView(next);
     if (next === 'group') setTargetId(data.context.studentGroups[0]?.id ?? '');
     else if (next === 'teacher') setTargetId(data.context.staff[0]?.id ?? '');
-    else if (next === 'room') setTargetId(data.context.rooms[0]?.id ?? '');
+    else if (next === 'room') setTargetId(data.context.rooms.find((r) => !isClosedRoom(r))?.id ?? '');
     else setTargetId('');
   };
 
@@ -127,7 +127,7 @@ export function TimetableViewsPage({ profile, initial = null }: { profile: strin
           {view !== 'master' && (
             <button
               type="button"
-              onClick={() => setPrinting((view === 'group' ? data.context.studentGroups : view === 'teacher' ? data.context.staff : data.context.rooms).map((x) => x.id))}
+              onClick={() => setPrinting((view === 'group' ? data.context.studentGroups : view === 'teacher' ? data.context.staff : data.context.rooms.filter((r) => !isClosedRoom(r))).map((x) => x.id))}
               title="พิมพ์ทุกฉบับ หน้าละ 1 ตาราง"
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
@@ -178,7 +178,7 @@ export function TimetableViewsPage({ profile, initial = null }: { profile: strin
 
         {view === 'group' && (
           <select value={targetId} onChange={(e) => setTargetId(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
-            {data.context.studentGroups.map((g) => <option key={g.id} value={g.id}>{g.groupCode}</option>)}
+            {data.context.studentGroups.map((g) => <option key={g.id} value={g.id}>{ix.groupName(g.id)}</option>)}
           </select>
         )}
         {view === 'teacher' && (
@@ -188,7 +188,7 @@ export function TimetableViewsPage({ profile, initial = null }: { profile: strin
         )}
         {view === 'room' && (
           <select value={targetId} onChange={(e) => setTargetId(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
-            {data.context.rooms.map((r) => <option key={r.id} value={r.id}>{r.roomCode} (จุ {r.capacity})</option>)}
+            {data.context.rooms.filter((r) => !isClosedRoom(r)).map((r) => <option key={r.id} value={r.id}>{ix.roomName(r.id)}</option>)}
           </select>
         )}
 
@@ -218,9 +218,9 @@ export function TimetableViewsPage({ profile, initial = null }: { profile: strin
             {rows.map((r) => {
               const off = offById.get(r.offeringId);
               const subj = off ? subjById.get(off.subjectId) : undefined;
-              const gNames = (gByOff.get(r.offeringId) ?? []).map((g) => groupById.get(g)?.groupCode ?? '').join(', ');
+              const gNames = (gByOff.get(r.offeringId) ?? []).map((g) => ix.groupName(g)).join(', ');
               const tNames = (tByItem.get(r.id) ?? []).map((t) => staffById.get(t)?.fullName ?? '').join(', ');
-              const room = r.roomId ? roomById.get(r.roomId)?.roomCode ?? '-' : '-';
+              const room = r.roomId ? ix.roomName(r.roomId) : '-';
               return (
                 <tr key={r.id} className="hover:bg-slate-50">
                   <td className="px-4 py-2.5 font-medium text-slate-800">

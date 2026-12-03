@@ -97,6 +97,8 @@ export interface ScheduleWorkspacePayload {
     fixedBlocks: FixedBlock[];
     items: ScheduleItem[];
     itemTeachers: ScheduleItemTeacher[];
+    /** Group / room names from the imported files (keyed by code); older servers send none. */
+    displayNames?: { groups: Record<string, string>; rooms: Record<string, string> };
   };
   report: EvaluationReport;
   qualitySummary: QualitySummary4D;

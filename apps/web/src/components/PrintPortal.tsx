@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { fitSheetToPage } from './TimetableSheet';
 
 /**
  * Renders `children` into a body-level #print-root, opens the browser print dialog once the
@@ -29,8 +30,12 @@ export function PrintPortal({ children, onDone }: { children: ReactNode; onDone:
             img.addEventListener('load', () => resolve(), { once: true });
             img.addEventListener('error', () => resolve(), { once: true });
           });
-    void Promise.all([...host.querySelectorAll('img')].map(loaded)).then(() => {
-      if (!cancelled) setTimeout(() => !cancelled && window.print(), 50);
+    // The Thai font and the seal make each sheet taller: measure again once both are in, then print,
+    // so every timetable stays on one page.
+    void Promise.all([...[...host.querySelectorAll('img')].map(loaded), document.fonts?.ready]).then(() => {
+      if (cancelled) return;
+      host.querySelectorAll<HTMLElement>('.tt-sheet').forEach(fitSheetToPage);
+      setTimeout(() => !cancelled && window.print(), 50);
     });
     return () => {
       cancelled = true;

@@ -12,6 +12,7 @@ import type { RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import {
   datedPlacementProblem,
+  isClosedRoom,
   mondayOf,
   placementProblem,
   planCellActions,
@@ -467,6 +468,7 @@ export function registerWeeklyRoutes(router: Router, strParam: (v: string | stri
       const groupIds = a.groupIds.length ? a.groupIds : s.ctx.studentGroups.map((g) => g.id);
       if (groupIds.some((g) => !s.ctx.studentGroups.some((x) => x.id === g))) throw new Error('ไม่พบกลุ่มเรียนที่เลือก');
       if (a.roomId && !s.ctx.rooms.some((r) => r.id === a.roomId)) throw new Error('ไม่พบสถานที่ที่เลือก');
+      if (a.roomId && isClosedRoom(s.ctx.rooms.find((r) => r.id === a.roomId))) throw new Error('ห้องนี้ปิดใช้งาน เลือกสถานที่อื่น');
       for (let p = a.startPeriod; p < a.startPeriod + a.duration; p++) {
         if (!s.ctx.timeSlots.some((t) => t.period === p)) throw new Error(`ไม่มีคาบ ${p} ในตาราง`);
       }

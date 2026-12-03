@@ -55,6 +55,7 @@ import { applyChallengeRules, builtinSchedulingRules } from '../engine/challenge
 import { buildDataset7Tables } from './import/to-tables';
 import type { PeopleSyncSummary } from './people-sync';
 import { syncPeopleAfterImport } from './people-sync.service';
+import { loadDisplayNames, saveDisplayNames } from './display-names.service';
 import { SCHEMA_TABLES } from '../db/schema';
 
 export interface LoadedWorkspace {
@@ -246,6 +247,7 @@ export async function loadContextFromDb(options: {
     itemTeachers: [...c.itemTeachers],
     profileName: options.profileName ?? 'competition',
     constraintConfigs: c.constraintConfigs ? [...c.constraintConfigs] : [],
+    displayNames: c.displayNames,
     overrides: options.overrides,
   };
   // The built-in scheduling rules (see engine/challenge/builtin.ts) and any saved rules are part of the
@@ -288,6 +290,7 @@ async function fetchBaseSnapshot(versionId: string | undefined): Promise<BaseSna
     runRows,
     ruleRows,
     issueRows,
+    names,
   ] = await Promise.all([
     db.select().from(terms),
     db.select().from(timeSlots),
@@ -317,6 +320,7 @@ async function fetchBaseSnapshot(versionId: string | undefined): Promise<BaseSna
     db.select().from(schedulingRuns).orderBy(desc(schedulingRuns.startedAt)).limit(RUNS_LIMIT),
     db.select().from(challengeRules).orderBy(desc(challengeRules.createdAt)),
     db.select().from(issueReports).orderBy(desc(issueReports.createdAt)).limit(ISSUES_LIMIT),
+    loadDisplayNames(),
   ]);
 
   const rawTerm = termRows[0];
@@ -433,6 +437,7 @@ async function fetchBaseSnapshot(versionId: string | undefined): Promise<BaseSna
     // constraint_configs rows are only ever written as canonical copies of the built-in
     // profiles, so read the profiles themselves: a stale copy would hide preset changes.
     constraintConfigs: [],
+    displayNames: { groups: Object.fromEntries(names.group), rooms: Object.fromEntries(names.room) },
   };
 
   return {
@@ -500,6 +505,10 @@ export async function commitDataset7ToDb(params: {
       createdBy: params.createdBy ?? null,
     } as never);
   });
+
+  // Group and room names from the files (shown instead of the ids). Not part of the transaction: a failure
+  // here only leaves the old names.
+  await saveDisplayNames(params.bundle).catch((e) => console.error('display names not saved:', e));
 
   invalidateWorkspaceCache();
 

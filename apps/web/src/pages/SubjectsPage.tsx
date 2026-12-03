@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, BookPlus, RefreshCw, Search, Wand2 } from 'lucide-react';
-import { ROOM_TYPE_LABELS_TH, roomTypeLabelTh } from '@ptc/shared';
+import { ROOM_TYPE_LABELS_TH, groupDisplayName, isClosedRoom, roomDisplayName, roomTypeLabelTh } from '@ptc/shared';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { api, type NewSubject } from '../lib/api';
 import type { ScheduleWorkspacePayload } from '../types/ui';
@@ -15,6 +15,7 @@ const blank = (): Omit<NewSubject, 'staffId'> & { staffId: string } => ({
   category: 'core',
   roomTypeId: null,
   roomTypeCode: null,
+  roomId: null,
   groupIds: [],
   separate: false,
   together: false,
@@ -57,7 +58,7 @@ export function SubjectsPage({
     return c.subjects
       .map((s) => {
         const offs = c.offerings.filter((o) => o.subjectId === s.id);
-        const groups = c.offeringGroups.filter((og) => offs.some((o) => o.id === og.offeringId)).map((og) => c.studentGroups.find((g) => g.id === og.groupId)?.groupCode);
+        const groups = c.offeringGroups.filter((og) => offs.some((o) => o.id === og.offeringId)).map((og) => groupDisplayName(c.studentGroups.find((g) => g.id === og.groupId), c.displayNames));
         const itemIds = c.items.filter((i) => offs.some((o) => o.id === i.offeringId)).map((i) => i.id);
         const teachers = [...new Set(c.itemTeachers.filter((t) => itemIds.includes(t.itemId)).map((t) => c.staff.find((x) => x.id === t.staffId)?.fullName))];
         const tray = c.items.some((i) => offs.some((o) => o.id === i.offeringId) && i.status === 'unplaced_tray');
@@ -306,19 +307,35 @@ export function SubjectsPage({
           <label className="block text-sm">
             <span className="font-medium text-slate-700">ห้องที่ต้องใช้</span>
             <select
-              value={form.roomTypeCode ? `code:${form.roomTypeCode}` : (form.roomTypeId ?? '')}
+              value={form.roomId ? `room:${form.roomId}` : form.roomTypeCode ? `code:${form.roomTypeCode}` : (form.roomTypeId ?? '')}
               onChange={(e) => {
                 const v = e.target.value;
-                setForm(v.startsWith('code:') ? { ...form, roomTypeId: null, roomTypeCode: v.slice(5) } : { ...form, roomTypeId: v || null, roomTypeCode: null });
+                if (v.startsWith('room:')) {
+                  const r = c.rooms.find((x) => x.id === v.slice(5));
+                  return setForm({ ...form, roomId: r?.id ?? null, roomTypeId: r?.roomTypeId ?? null, roomTypeCode: null });
+                }
+                setForm(v.startsWith('code:') ? { ...form, roomId: null, roomTypeId: null, roomTypeCode: v.slice(5) } : { ...form, roomId: null, roomTypeId: v || null, roomTypeCode: null });
               }}
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
             >
               <option value="">ห้องใดก็ได้</option>
-              {c.roomTypes.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name === r.code ? roomTypeLabelTh(r.code) : r.name}
-                </option>
-              ))}
+              {/* Rooms from the imported room file, by type: "any room of this type" first, then each room by name and number. Closed rooms (R422) are never listed. */}
+              {c.roomTypes.map((t) => {
+                const rooms = c.rooms
+                  .filter((r) => r.roomTypeId === t.id && !isClosedRoom(r))
+                  .sort((a, b) => a.roomCode.localeCompare(b.roomCode, 'th', { numeric: true }));
+                const typeName = t.name === t.code ? roomTypeLabelTh(t.code) : t.name;
+                return (
+                  <optgroup key={t.id} label={typeName}>
+                    <option value={t.id}>ทุกห้องประเภท{typeName}</option>
+                    {rooms.map((r) => (
+                      <option key={r.id} value={`room:${r.id}`}>
+                        {roomDisplayName(r, c.displayNames)} · จุ {r.capacity} คน
+                      </option>
+                    ))}
+                  </optgroup>
+                );
+              })}
               {Object.entries(ROOM_TYPE_LABELS_TH)
                 .filter(([code]) => !c.roomTypes.some((r) => r.code === code))
                 .map(([code, label]) => (
@@ -351,7 +368,7 @@ export function SubjectsPage({
                     checked={form.groupIds.includes(g.id)}
                     onChange={(e) => setForm({ ...form, groupIds: e.target.checked ? [...form.groupIds, g.id] : form.groupIds.filter((x) => x !== g.id) })}
                   />
-                  {g.groupCode}
+                  {groupDisplayName(g, c.displayNames)}
                 </label>
               ))}
             </div>

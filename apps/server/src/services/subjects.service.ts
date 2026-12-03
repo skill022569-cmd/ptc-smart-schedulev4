@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
-import { ROOM_TYPE_LABELS_TH, roomTypeLabelTh, type ScheduleEvaluationContext } from '@ptc/shared';
+import { ROOM_TYPE_LABELS_TH, isClosedRoom, roomTypeLabelTh, type ScheduleEvaluationContext } from '@ptc/shared';
 import { db } from '../db/client';
 import {
   auditLogs,
@@ -31,6 +31,8 @@ export const NewSubjectSchema = z
     roomTypeId: z.string().min(1).nullable().optional(),
     /** A standard type not yet in the database (e.g. `dome`): created on save. */
     roomTypeCode: z.enum(Object.keys(ROOM_TYPE_LABELS_TH) as [string, ...string[]]).nullable().optional(),
+    /** One room from the imported rooms: the subject uses that room's type and the tray block starts in it. */
+    roomId: z.string().min(1).nullable().optional(),
     groupIds: z.array(z.string().min(1)).min(1).max(300),
     /** true = each group gets its own class (own block in the tray); false = the groups study together. */
     separate: z.boolean().optional().default(false),
@@ -62,6 +64,9 @@ export async function addSubject(
   if (unknownGroup) throw new Error('ไม่พบกลุ่มเรียนที่เลือก');
   if (!ctx.staff.some((s) => s.id === input.staffId)) throw new Error('ไม่พบครูผู้สอนที่เลือก');
   if (input.roomTypeId && !ctx.roomTypes.some((r) => r.id === input.roomTypeId)) throw new Error('ไม่พบประเภทห้องที่เลือก');
+  const room = input.roomId ? ctx.rooms.find((r) => r.id === input.roomId) : null;
+  if (input.roomId && !room) throw new Error('ไม่พบห้องที่เลือก');
+  if (room && isClosedRoom(room)) throw new Error(`ห้อง ${room.roomCode} ปิดใช้งาน เลือกห้องอื่น`);
 
   // Standard room type picked by code: reuse the existing row, or create it with its Thai name.
   const existingType = input.roomTypeCode ? ctx.roomTypes.find((r) => r.code === input.roomTypeCode) : undefined;
@@ -69,7 +74,7 @@ export async function addSubject(
     input.roomTypeCode && !existingType
       ? { id: randomUUID(), code: input.roomTypeCode, name: roomTypeLabelTh(input.roomTypeCode), isLab: input.roomTypeCode.startsWith('lab_') }
       : null;
-  const roomTypeId = input.roomTypeId ?? existingType?.id ?? newRoomType?.id ?? null;
+  const roomTypeId = room?.roomTypeId ?? input.roomTypeId ?? existingType?.id ?? newRoomType?.id ?? null;
 
   const periods = input.theoryHours + input.practiceHours;
   const subjectId = existing?.id ?? randomUUID();
@@ -123,7 +128,7 @@ export async function addSubject(
         offeringId,
         segmentIndex: 0,
         subgroupId: null,
-        roomId: null,
+        roomId: room?.id ?? null,
         dayOfWeek: null,
         startPeriod: null,
         duration: periods,

@@ -1,10 +1,21 @@
 import { Fragment, useLayoutEffect, useRef } from 'react';
-import { DAY_NAMES_TH, SCHOOL_LUNCH_PERIOD, type ScheduleItem, type Subject } from '@ptc/shared';
+import { DAY_NAMES_TH, SCHOOL_LUNCH_PERIOD, groupNumber, type ScheduleItem, type Subject } from '@ptc/shared';
 import { COLLEGE_NAME, groupLevelLabel, hhmm, type ScheduleIndex, type SheetKind } from '../lib/timetable';
 
 const TITLE: Record<SheetKind, string> = { group: 'ตารางเรียน', teacher: 'ตารางสอน', room: 'ตารางการใช้ห้อง' };
 /** Printable height of A4 landscape with 8mm margins (210 - 16), in CSS px. */
 const PAGE_HEIGHT_PX = (194 * 96) / 25.4;
+/** Keep a little room: print layout is measured on screen and can come out a few px taller. */
+const FIT_MARGIN = 0.97;
+
+/** Scale one sheet down (CSS zoom) so its height fits one A4-landscape page. */
+export function fitSheetToPage(el: HTMLElement): void {
+  el.style.zoom = '1';
+  const h = el.offsetHeight;
+  const max = PAGE_HEIGHT_PX * FIT_MARGIN;
+  if (h > max) el.style.zoom = String(Math.floor((max / h) * 1000) / 1000);
+}
+
 const SIGNERS = ['หัวหน้าแผนกวิชา', 'หัวหน้างานพัฒนาหลักสูตรและการจัดการเรียนรู้', 'รองผู้อำนวยการฝ่ายวิชาการ', 'ผู้อำนวยการ'];
 
 /**
@@ -49,14 +60,14 @@ export function TimetableSheet({ ix, kind, targetId }: { ix: ScheduleIndex; kind
     const advisor = ix.advisorOf(group);
     info.push(
       ['ครูที่ปรึกษา', advisor?.fullName ?? 'ยังไม่กำหนด'],
-      ['รหัสกลุ่มเรียน', group.groupCode],
-      ['ชื่อกลุ่มเรียน', groupLevelLabel(group)],
+      ['รหัสกลุ่มเรียน', groupNumber(group, c.displayNames)],
+      ['ชื่อกลุ่มเรียน', `${ix.groupName(group.id)} (${groupLevelLabel(group)})`],
       ['แผนกวิชา', (ix.deptById.get(group.departmentId)?.name ?? '').replace(/^แผนกวิชา\s*/, '')],
     );
   } else if (kind === 'teacher') {
     const t = ix.staffById.get(targetId);
     const periods = items.reduce((n, i) => n + i.duration, 0);
-    const advising = c.studentGroups.filter((g) => g.advisorStaffId === targetId).map((g) => g.groupCode);
+    const advising = c.studentGroups.filter((g) => g.advisorStaffId === targetId).map((g) => ix.groupName(g.id));
     info.push(
       ['ชื่อ-สกุล', t?.fullName ?? '-'],
       ['ตำแหน่ง', t?.position ?? 'ครู'],
@@ -67,7 +78,7 @@ export function TimetableSheet({ ix, kind, targetId }: { ix: ScheduleIndex; kind
   } else {
     const r = ix.roomById.get(targetId);
     info.push(
-      ['ห้อง', r?.roomCode ?? '-'],
+      ['ห้อง', r ? ix.roomName(r.id) : '-'],
       ['อาคาร', r ? ix.buildingById.get(r.buildingId)?.name ?? '-' : '-'],
       ['ประเภทห้อง', r ? ix.roomTypeById.get(r.roomTypeId)?.name ?? '-' : '-'],
       ['ความจุ', r ? `${r.capacity} ที่นั่ง` : '-'],
@@ -76,15 +87,15 @@ export function TimetableSheet({ ix, kind, targetId }: { ix: ScheduleIndex; kind
 
   const cellText = (i: ScheduleItem, s: Subject | undefined) => {
     const teachers = (ix.teachersByItem.get(i.id) ?? []).map((t) => ix.staffById.get(t)?.fullName ?? '').filter(Boolean).join(', ');
-    const groups = ix.groupsOf(i).map((g) => ix.groupById.get(g)?.groupCode ?? '').join(', ');
-    const room = i.roomId ? `ห้อง ${ix.roomById.get(i.roomId)?.roomCode ?? ''}` : '';
+    const groups = ix.groupsOf(i).map((g) => ix.groupName(g)).join(', ');
+    const room = i.roomId ? ix.roomName(i.roomId) : '';
     const sub = i.subgroupId ? `กลุ่ม ${ix.subgroupById.get(i.subgroupId)?.code ?? ''} · ` : '';
     const gIds = ix.groupsOf(i);
     // Combined class: say which group(s) study together with this one.
     const together =
       gIds.length > 1
         ? kind === 'group'
-          ? `เรียนรวมกับ ${gIds.filter((g) => g !== targetId).map((g) => ix.groupById.get(g)?.groupCode ?? '').join(', ')}`
+          ? `เรียนรวมกับ ${gIds.filter((g) => g !== targetId).map((g) => ix.groupName(g)).join(', ')}`
           : 'เรียนรวม'
         : '';
     const line = kind === 'group' ? [teachers, room, together] : kind === 'teacher' ? [groups, room, together] : [groups, teachers, together];
@@ -129,12 +140,9 @@ export function TimetableSheet({ ix, kind, targetId }: { ix: ScheduleIndex; kind
   const after = lunchSlot && lunchIndex !== -1 ? teaching.slice(lunchIndex) : [];
 
   // Shrink a long sheet (many subjects, stacked subgroups) so it always prints on one page.
+  // PrintPortal fits every sheet again once the Sarabun font and the seal have loaded (they make it taller).
   useLayoutEffect(() => {
-    const el = sheetRef.current;
-    if (!el) return;
-    el.style.zoom = '1';
-    const h = el.offsetHeight;
-    if (h > PAGE_HEIGHT_PX) el.style.zoom = String(Math.floor((PAGE_HEIGHT_PX / h) * 1000) / 1000);
+    if (sheetRef.current) fitSheetToPage(sheetRef.current);
   });
 
   return (

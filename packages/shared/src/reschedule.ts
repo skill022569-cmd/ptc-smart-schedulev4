@@ -8,6 +8,7 @@
 import { OccupancyIndex, type OccupancyClash } from './occupancy';
 import type { ScheduleEvaluationContext } from './constraints/types';
 import type { Room, ScheduleItem } from './types';
+import { isClosedRoom } from './labels';
 
 export type RescheduleContext = Pick<
   ScheduleEvaluationContext,
@@ -126,11 +127,19 @@ function buildPlanner(ctx: RescheduleContext) {
     if (!room || !want || room.roomTypeId === want) return undefined;
     return `วิชานี้ต้องเรียนใน${roomTypeName.get(want) ?? 'ห้องประเภทที่กำหนด'} แต่ห้อง ${room.roomCode} เป็น${roomTypeName.get(room.roomTypeId) ?? 'ห้องอีกประเภท'}`;
   };
+  /** Closed rooms (R422) and rooms closed in this window are never offered. */
+  const closedProblem = (it: ScheduleItem, day: number, start: number, room: Room | null) => {
+    if (!room) return undefined;
+    if (isClosedRoom(room)) return `ห้อง ${room.roomCode} ปิดใช้งาน ห้ามจัดสอน`;
+    const shut = (room.unavailableSlots ?? []).some((s) => s.day === day && s.period >= start && s.period < start + it.duration);
+    return shut ? `ห้อง ${room.roomCode} ปิดใช้งานในคาบนี้` : undefined;
+  };
   /** Why `it` cannot sit at (day, start) in `room` (undefined = own room), or undefined if it can. */
   const check = (it: ScheduleItem, day: number, start: number, room?: Room | null) => {
     const p = params(it, day, start, room);
     return (
       windowProblem(it, day, start) ??
+      closedProblem(it, day, start, p.room) ??
       typeProblem(it, p.room) ??
       capacityProblem(it, p.room) ??
       (occ.findClashes(p)[0] ? describe(occ.findClashes(p)[0]!, '') : undefined)
@@ -283,7 +292,8 @@ export function autoPlaceTray(
       if (P.check(it, s.day, s.period, null)) continue; // a teacher / group clash or outside the hours
       const rooms = ctx.rooms
         .filter((r) => !P.check(it, s.day, s.period, r))
-        .map((r) => ({ r, rank: (wantType && r.roomTypeId !== wantType ? 2 : 0) + (r.allowMultiGroup ? 1 : 0) }))
+        // The room picked when the subject was added (the block's own room) comes first.
+        .map((r) => ({ r, rank: (wantType && r.roomTypeId !== wantType ? 2 : 0) + (r.allowMultiGroup ? 1 : 0) + (it.roomId && r.id !== it.roomId ? 0.5 : 0) }))
         .sort((a, b) => a.rank - b.rank || a.r.capacity - b.r.capacity);
       const room = rooms[0];
       if (!room && ctx.rooms.length > 0) continue;

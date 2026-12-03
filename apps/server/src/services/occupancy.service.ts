@@ -18,7 +18,7 @@ import {
   slotOccupancy,
 } from '../db/schema';
 import { invalidateWorkspaceCache } from './schedule-loader.service';
-import { DAY_NAMES_TH, SCOUT_SLOT } from '@ptc/shared';
+import { DAY_NAMES_TH, SCOUT_SLOT, isClosedRoom } from '@ptc/shared';
 import { isPinnedScoutItem } from '../engine/scout';
 
 const ITEM_BATCH_SIZE = 100;
@@ -240,6 +240,10 @@ export async function updateScheduleItemsAtomic(params: {
     const moves = (['dayOfWeek', 'startPeriod', 'roomId', 'status'] as const).some((k) => patch[k] !== undefined && patch[k] !== existing[k]);
     if ((moves || patch.isLocked === false) && isPinnedScoutItem(params.ctx, existing)) {
       throw new Error(`คาบลูกเสือของนักเรียนปี 1 ถูกล็อกไว้ที่วัน${DAY_NAMES_TH[SCOUT_SLOT.day]} คาบ ${SCOUT_SLOT.period} สำหรับทุกแผนก — ย้าย ลบ หรือปลดล็อกไม่ได้`);
+    }
+    if (patch.roomId && patch.roomId !== existing.roomId) {
+      const room = params.ctx.rooms.find((r) => r.id === patch.roomId);
+      if (room && isClosedRoom(room)) throw new Error(`ห้อง ${room.roomCode} ปิดใช้งาน ห้ามจัดสอนในห้องนี้`);
     }
     const updated: ScheduleItem = {
       ...existing,

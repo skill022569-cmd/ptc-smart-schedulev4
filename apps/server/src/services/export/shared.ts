@@ -1,4 +1,4 @@
-import { dayNameTh, formatSlotTimeTh, type ScheduleEvaluationContext } from '@ptc/shared';
+import { dayNameTh, formatSlotTimeTh, groupDisplayName, roomDisplayName, type ScheduleEvaluationContext } from '@ptc/shared';
 
 export type ExportViewMode = 'group' | 'teacher' | 'room' | 'master';
 
@@ -9,11 +9,13 @@ export interface ExportRow {
   endPeriod: number;
   duration: number;
   timeText: string;
+  /** Group names from the imported file ("สทส.2/2"); the id when no name was imported. */
   groupCodes: string;
   subgroupLabel: string;
   subjectCode: string;
   subjectName: string;
   teachers: string;
+  /** Room name and number ("ห้อง 401 (R401)"). */
   roomCode: string;
   status: string;
   xaiSummary: string;
@@ -74,12 +76,12 @@ export function extractExportRows(
       endPeriod: end,
       duration: item.duration,
       timeText: day > 0 && start > 0 ? formatSlotTimeTh(day, start, item.duration, ctx.timeSlots) : 'ถาดรอจัด',
-      groupCodes: gIds.map((gid) => groupById.get(gid)?.groupCode ?? gid).join(', '),
+      groupCodes: gIds.map((gid) => (groupById.has(gid) ? groupDisplayName(groupById.get(gid), ctx.displayNames) : gid)).join(', '),
       subgroupLabel: sub ? `กลุ่ม ${sub.code}` : 'ทั้งกลุ่ม',
       subjectCode: subj?.subjectCode ?? item.offeringId,
       subjectName: subj?.subjectName ?? '',
       teachers: tIds.map((tid) => staffById.get(tid)?.fullName ?? tid).join(', '),
-      roomCode: room?.roomCode ?? '-',
+      roomCode: room ? roomDisplayName(room, ctx.displayNames) : '-',
       status: item.status ?? 'scheduled',
       xaiSummary,
     });

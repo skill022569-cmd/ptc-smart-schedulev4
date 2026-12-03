@@ -1,4 +1,4 @@
-import type { ScheduleItem, Staff, StudentGroup, Subject } from '@ptc/shared';
+import { groupDisplayName, roomDisplayName, type ScheduleItem, type Staff, type StudentGroup, type Subject } from '@ptc/shared';
 import type { ScheduleWorkspacePayload } from '../types/ui';
 
 export type SheetKind = 'group' | 'teacher' | 'room';
@@ -37,6 +37,10 @@ export function indexSchedule(data: ScheduleWorkspacePayload) {
     );
 
   const advisorOf = (g: StudentGroup): Staff | undefined => (g.advisorStaffId ? staffById.get(g.advisorStaffId) : undefined);
+  /** "สทส.2/2" from the imported group name (the id when the file had no name). */
+  const groupName = (id: string) => groupDisplayName(groupById.get(id), c.displayNames) || id;
+  /** "ห้อง 401 (R401)". */
+  const roomName = (id: string) => roomDisplayName(roomById.get(id), c.displayNames) || id;
 
   return {
     c,
@@ -56,6 +60,8 @@ export function indexSchedule(data: ScheduleWorkspacePayload) {
     placed,
     itemsFor,
     advisorOf,
+    groupName,
+    roomName,
   };
 }
 

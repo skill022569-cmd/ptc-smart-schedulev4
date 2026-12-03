@@ -18,6 +18,9 @@ import {
   type ScheduleItem,
   type ScheduleException,
   learningKindOf,
+  groupDisplayName,
+  roomDisplayName,
+  isClosedRoom,
 } from '@ptc/shared';
 import { KIND_CARD, KindBadge, KindLegend } from '../components/LearningKind';
 import { PageSkeleton } from '../components/PageSkeleton';
@@ -114,14 +117,18 @@ export function WeeklyPage({
       staff: new Map(ctx.staff.map((s) => [s.id, s])),
       room: new Map(ctx.rooms.map((r) => [r.id, r])),
       group: new Map(ctx.studentGroups.map((g) => [g.id, g])),
+      /** "สทส.2/2" (group name from the import, else its id). */
+      gName: (id: string) => groupDisplayName(ctx.studentGroups.find((g) => g.id === id), ctx.displayNames),
+      /** "ห้อง 401 (R401)". */
+      rName: (id: string) => roomDisplayName(ctx.rooms.find((r) => r.id === id), ctx.displayNames),
     };
   }, [ctx]);
 
   const targets = useMemo(() => {
     if (!ctx) return [];
     if (view === 'teacher') return ctx.staff.map((s) => ({ id: s.id, label: s.fullName }));
-    if (view === 'room') return ctx.rooms.map((r) => ({ id: r.id, label: `ห้อง ${r.roomCode}` }));
-    return ctx.studentGroups.map((g) => ({ id: g.id, label: `${g.groupCode} (${g.level})` }));
+    if (view === 'room') return ctx.rooms.filter((r) => !isClosedRoom(r)).map((r) => ({ id: r.id, label: roomDisplayName(r, ctx.displayNames) }));
+    return ctx.studentGroups.map((g) => ({ id: g.id, label: `${groupDisplayName(g, ctx.displayNames)} (${g.level})` }));
   }, [ctx, view]);
   const target = targets.some((t) => t.id === targetId) ? targetId : (targets[0]?.id ?? '');
 
@@ -145,18 +152,18 @@ export function WeeklyPage({
   const subjectOf = (o: Occurrence) => maps.subj.get(maps.off.get(o.item.offeringId)?.subjectId ?? '');
   const kindOf = (o: Occurrence) => learningKindOf(subjectOf(o), maps.off.get(o.item.offeringId), o.item.segmentIndex);
   const teachers = (o: Occurrence) => o.teacherIds.map((t) => maps.staff.get(t)?.fullName ?? '').join(', ');
-  const groupsText = (o: Occurrence) => groupsOf(o).map((g) => maps.group.get(g)?.groupCode ?? '').join(', ');
+  const groupsText = (o: Occurrence) => groupsOf(o).map((g) => maps.gName(g)).join(', ');
   /** Combined class (several groups in one room): "เรียนรวมกับ G03" in a group's view, "เรียนรวม G02 + G03" elsewhere. */
   const combinedText = (o: Occurrence) => combinedOf(o.item.offeringId);
   const combinedOf = (offeringId: string) => {
     const gs = maps.gByOff.get(offeringId) ?? [];
     if (gs.length < 2) return '';
-    const code = (g: string) => maps.group.get(g)?.groupCode ?? '';
+    const code = (g: string) => maps.gName(g);
     return view === 'group' ? `เรียนรวมกับ ${gs.filter((g) => g !== target).map(code).join(', ')}` : `เรียนรวม ${gs.map(code).join(' + ')}`;
   };
   const roomLabel = (roomId: string | null) => {
     const r = roomId ? maps.room.get(roomId) : undefined;
-    return !r ? 'ไม่ระบุห้อง' : r.allowMultiGroup ? `${r.roomCode} (ใช้ร่วม/โดม)` : `ห้อง ${r.roomCode}`;
+    return !r ? 'ไม่ระบุห้อง' : r.allowMultiGroup ? `${maps.rName(r.id)} (ใช้ร่วม/โดม)` : maps.rName(r.id);
   };
   const roomText = (o: Occurrence) => roomLabel(o.roomId);
   const slotText = (date: string | null, p: number | null) => (date && p ? `${DAY_SHORT[dayOfWeekOf(date)]} ${thDate(date)} คาบ ${p}` : 'ยังไม่ได้สอน');
@@ -838,7 +845,7 @@ export function WeeklyPage({
                                   <span className="text-slate-500">
                                     {[
                                       view !== 'teacher' ? tIds.map((t) => maps.staff.get(t)?.fullName ?? '').join(', ') : '',
-                                      view !== 'group' ? gIds.map((g) => maps.group.get(g)?.groupCode ?? '').join(', ') : '',
+                                      view !== 'group' ? gIds.map((g) => maps.gName(g)).join(', ') : '',
                                       view !== 'room' ? roomLabel(it.roomId) : '',
                                     ]
                                       .filter(Boolean)
@@ -1029,7 +1036,7 @@ export function WeeklyPage({
                       {slotText(a.date, a.startPeriod)}
                       {a.duration > 1 ? `–${a.startPeriod + a.duration - 1}` : ''}
                       {' · '}
-                      {a.groupIds.length === ctx.studentGroups.length ? 'ทุกกลุ่มเรียน' : a.groupIds.map((g) => maps.group.get(g)?.groupCode ?? '').join(', ')}
+                      {a.groupIds.length === ctx.studentGroups.length ? 'ทุกกลุ่มเรียน' : a.groupIds.map((g) => maps.gName(g)).join(', ')}
                       {a.roomId ? ` · ${roomLabel(a.roomId)}` : ''}
                       {a.note ? ` · ${a.note}` : ''}
                     </span>
@@ -1371,10 +1378,18 @@ export function WeeklyPage({
                   return (
                     <li key={it.id} className="rounded-lg border border-slate-200 bg-slate-50 p-2">
                       <div className="font-medium text-slate-800">
-                        {codeOf(it)} · {it.duration} คาบ · {(maps.gByOff.get(it.offeringId) ?? []).map((g) => maps.group.get(g)?.groupCode).join(', ')}
+                        {codeOf(it)} · {it.duration} คาบ · {(maps.gByOff.get(it.offeringId) ?? []).map((g) => maps.gName(g)).join(', ')}
                       </div>
                       <button type="button" onClick={() => setTrayPickId(open ? null : it.id)} className="mt-1 rounded bg-indigo-700 px-2 py-0.5 font-semibold text-white hover:bg-indigo-800">
                         {open ? 'ปิด' : 'เลือกช่องที่จะลง'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeSubject(it)}
+                        title="ลบรายวิชานี้ออกจากถาดและตาราง"
+                        className="ml-1 mt-1 inline-flex items-center gap-0.5 rounded border border-rose-300 bg-white px-2 py-0.5 font-semibold text-rose-700 hover:bg-rose-50"
+                      >
+                        <Trash2 className="h-3 w-3" /> {role === 'admin' ? 'ลบรายวิชา' : 'ขอลบรายวิชา'}
                       </button>
                       {open && (
                         <div className="anim-fade mt-1.5 flex flex-wrap gap-1">
@@ -1543,7 +1558,7 @@ export function WeeklyPage({
                           setActForm({ ...actForm, groupIds: e.target.checked ? [...actForm.groupIds, g.id] : actForm.groupIds.filter((x) => x !== g.id) })
                         }
                       />
-                      {g.groupCode}
+                      {maps.gName(g.id)}
                     </label>
                   ))}
                 </div>
@@ -1553,7 +1568,8 @@ export function WeeklyPage({
               <span className="font-medium text-slate-700">สถานที่ (ไม่บังคับ)</span>
               <select value={actForm.roomId} onChange={(e) => setActForm({ ...actForm, roomId: e.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2">
                 <option value="">— ไม่ระบุ —</option>
-                {[...ctx.rooms]
+                {ctx.rooms
+                  .filter((r) => !isClosedRoom(r))
                   .sort((a, b) => Number(Boolean(b.allowMultiGroup)) - Number(Boolean(a.allowMultiGroup)) || b.capacity - a.capacity)
                   .map((r) => (
                     <option key={r.id} value={r.id}>
@@ -1603,7 +1619,7 @@ export function WeeklyPage({
                   }
                   className={`rounded-lg border p-2 text-left text-sm hover:brightness-95 ${r.shared ? 'border-gold-500 bg-gold-100' : 'border-slate-200 bg-slate-50'}`}
                 >
-                  <div className="font-semibold text-slate-800">{r.shared ? `🏟️ ${r.code}` : `ห้อง ${r.code}`}</div>
+                  <div className="font-semibold text-slate-800">{r.shared ? `🏟️ ${maps.rName(r.id)}` : maps.rName(r.id)}</div>
                   <div className="text-[11px] text-slate-500">
                     จุ {r.capacity} คน{r.shared ? ' · ใช้ร่วมหลายกลุ่มได้' : ''}
                   </div>

@@ -372,6 +372,8 @@ export interface NewSubject {
   roomTypeId: string | null;
   /** Standard room type not yet in the database (e.g. dome): created on save. */
   roomTypeCode?: string | null;
+  /** One imported room (never a closed room such as R422); the subject then uses that room's type. */
+  roomId?: string | null;
   groupIds: string[];
   /** Each group gets its own class instead of studying together. */
   separate: boolean;

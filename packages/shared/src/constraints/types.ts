@@ -112,6 +112,13 @@ export interface ScheduleEvaluationContext {
   constraintConfigs?: ConstraintConfig[];
   /** Final per-code overrides (Rule Builder / API), applied last. */
   overrides?: Partial<Record<ConstraintCode, ConstraintOverride>>;
+  /** Names from the imported files, keyed by code: group_name (G04 → "สทส.2/2 (683190102)"), room_name (R401 → "ห้อง 401"). */
+  displayNames?: DisplayNames;
+}
+
+export interface DisplayNames {
+  groups: Record<string, string>;
+  rooms: Record<string, string>;
 }
 
 export type ViolationResourceType = OccupancyResourceType | 'offering' | 'student' | 'item';

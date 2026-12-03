@@ -133,6 +133,7 @@ function serializeScheduleContext(ctx: ScheduleEvaluationContext) {
     fixedBlocks: ctx.fixedBlocks,
     items: ctx.items.map((i) => ({ ...i, explanation: null })),
     itemTeachers: ctx.itemTeachers,
+    displayNames: ctx.displayNames ?? { groups: {}, rooms: {} },
   };
 }
 
