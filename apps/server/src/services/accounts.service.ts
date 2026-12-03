@@ -5,6 +5,7 @@ import { db } from '../db/client';
 import { accounts, auditLogs, consentRecords, staff } from '../db/schema';
 import { LOGIN_ACCOUNTS } from '../data/login-accounts';
 import { hashPassword, verifyPassword } from '../lib/password';
+import { matchStaffCode } from './people-sync';
 
 /** Old demo logins whose passwords are published in the test datasets: removed and never accepted. */
 export const RETIRED_USERNAMES: readonly string[] = ['scheduler', 'teacher', 'student', 'viewer'];
@@ -24,13 +25,15 @@ async function syncLoginAccounts(): Promise<void> {
     await db.delete(consentRecords).where(inArray(consentRecords.accountId, ids));
     await db.delete(accounts).where(inArray(accounts.id, ids));
   }
-  const codes = LOGIN_ACCOUNTS.map((a) => a.staffCode).filter((c): c is string => !!c);
   const [staffRows, existing] = await Promise.all([
-    codes.length ? db.select({ id: staff.id, code: staff.employeeCode }).from(staff).where(inArray(staff.employeeCode, codes)) : [],
+    db.select({ id: staff.id, code: staff.employeeCode }).from(staff),
     db.select().from(accounts).where(inArray(accounts.username, LOGIN_ACCOUNTS.map((a) => a.username))),
   ]);
+  const staffCodes = staffRows.map((s) => s.code);
   for (const a of LOGIN_ACCOUNTS) {
-    const staffId = staffRows.find((s) => s.code === a.staffCode)?.id ?? null;
+    // Same matching as the import sync (e.g. t001 → T01 when the new teacher.csv numbers T01…).
+    const code = matchStaffCode(a.staffCode, staffCodes);
+    const staffId = staffRows.find((s) => s.code === code)?.id ?? null;
     const row = existing.find((e) => e.username === a.username);
     if (!row) {
       await db.insert(accounts).values({ id: randomUUID(), username: a.username, passwordHash: a.passwordHash, role: a.role, staffId, studentId: null } as never);

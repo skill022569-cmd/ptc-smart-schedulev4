@@ -53,6 +53,8 @@ import {
 import { buildCanonicalConstraintConfigs } from '../db/seed';
 import { applyChallengeRules } from '../engine/challenge';
 import { buildDataset7Tables } from './import/to-tables';
+import type { PeopleSyncSummary } from './people-sync';
+import { syncPeopleAfterImport } from './people-sync.service';
 import { SCHEMA_TABLES } from '../db/schema';
 
 export interface LoadedWorkspace {
@@ -450,8 +452,10 @@ export async function commitDataset7ToDb(params: {
   issues: ImportJob['issues'];
   stats: ImportJob['stats'];
   createdBy?: string | null;
-}): Promise<{ jobId: string; counts: Record<string, number> }> {
+}): Promise<{ jobId: string; counts: Record<string, number>; people: PeopleSyncSummary | null; peopleError?: string }> {
   const scope = `import:${Date.now()}`;
+  // Read before the tables are replaced: the people sync needs the old teacher codes (and the ids accounts hold).
+  const oldStaff = await db.select({ id: staff.id, code: staff.employeeCode }).from(staff);
   const t = buildDataset7Tables(params.bundle, scope);
   const termRow = t.term;
   const [slotRows, roomRows, staffRows, groupRows, subjectRows, offeringRows, ogRows, otRows, eligRows] = [
@@ -498,8 +502,26 @@ export async function commitDataset7ToDb(params: {
 
   invalidateWorkspaceCache();
 
+  // Students / ฝ่ายวิชาการ / accounts follow the new data. The tables above are already committed, so a failure
+  // here is reported with the result instead of failing the import.
+  let people: PeopleSyncSummary | null = null;
+  let peopleError: string | undefined;
+  try {
+    people = await syncPeopleAfterImport({
+      oldStaff,
+      newStaff: staffRows.map((x) => ({ id: x.id, code: x.employeeCode })),
+      newGroupCodes: groupRows.map((g) => g.groupCode),
+      actorId: params.createdBy ?? null,
+      jobId,
+    });
+  } catch (e) {
+    peopleError = e instanceof Error ? e.message : String(e);
+  }
+
   return {
     jobId,
+    people,
+    ...(peopleError ? { peopleError } : {}),
     counts: {
       timeSlots: slotRows.length,
       rooms: roomRows.length,
