@@ -24,6 +24,7 @@ import {
   LogOut,
   Menu,
   MessageSquareWarning,
+  Smartphone,
   Users,
   X,
 } from 'lucide-react';
@@ -39,6 +40,7 @@ import type { AuthSession } from './types/ui';
 import type { PeopleTab } from './pages/PeopleAdminPage';
 
 const BackupPage = lazy(() => import('./pages/BackupPage').then((m) => ({ default: m.BackupPage })));
+const InstallAppPage = lazy(() => import('./pages/InstallAppPage').then((m) => ({ default: m.InstallAppPage })));
 const GuidePage = lazy(() => import('./pages/GuidePage').then((m) => ({ default: m.GuidePage })));
 const ImportPage = lazy(() => import('./pages/ImportPage').then((m) => ({ default: m.ImportPage })));
 const TimetableViewsPage = lazy(() => import('./pages/TimetableViewsPage').then((m) => ({ default: m.TimetableViewsPage })));
@@ -58,9 +60,9 @@ interface NavItem {
 
 /** Menus each role sees; the admin sees everything except the teachers' report/leave form. */
 const ROLE_MENUS: Partial<Record<AccountRole, string[]>> = {
-  scheduler: ['dashboard', 'guide', 'weekly', 'views', 'approvals', 'staff', 'subjects', 'privacy'],
-  teacher: ['dashboard', 'guide', 'weekly', 'views', 'staff', 'issues', 'privacy'],
-  student: ['weekly', 'guide', 'staff', 'privacy'],
+  scheduler: ['dashboard', 'guide', 'weekly', 'views', 'approvals', 'staff', 'subjects', 'privacy', 'install'],
+  teacher: ['dashboard', 'guide', 'weekly', 'views', 'staff', 'issues', 'privacy', 'install'],
+  student: ['weekly', 'guide', 'staff', 'privacy', 'install'],
 };
 
 /** Sidebar: overview on top, then the work in order — data in, scheduling work, results out. */
@@ -108,6 +110,10 @@ const NAV_SECTIONS: Array<{ title: string; en?: string; items: NavItem[] }> = [
   {
     title: 'สำรองข้อมูล',
     items: [{ id: 'backup', label: 'สำรองข้อมูล', icon: <Archive className="h-4 w-4" /> }],
+  },
+  {
+    title: 'ติดตั้งแอป',
+    items: [{ id: 'install', label: 'เพิ่มไปหน้าเดสก์ท็อปหรือโทรศัพท์', icon: <Smartphone className="h-4 w-4" /> }],
   },
 ];
 
@@ -298,6 +304,8 @@ export function App() {
         return <ImportPage key={scopeKey} profile={profile} onCommitted={onMutated} />;
       case 'backup':
         return <BackupPage key={scopeKey} />;
+      case 'install':
+        return <InstallAppPage key={scopeKey} />;
       case 'guide':
         return <GuidePage key={scopeKey} role={effectiveRole} onNavigate={navigate} />;
       case 'views':
