@@ -3,7 +3,7 @@ import type { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { db } from '../db/client';
 import { staff as staffTable } from '../db/schema';
-import { changeOwnPassword, createAccount, isRealAdmin, listAccounts, setAccountPassword } from '../services/accounts.service';
+import { changeOwnPassword, createAccount, deleteAccount, isRealAdmin, listAccounts, setAccountPassword } from '../services/accounts.service';
 import { invalidateWorkspaceCache, loadContextFromDb } from '../services/schedule-loader.service';
 import { listPrivateData, PrivateDataSchema, savePrivateData } from '../services/staff-private.service';
 import { addSubject, NewSubjectSchema } from '../services/subjects.service';
@@ -118,6 +118,15 @@ export function registerAdminRoutes(router: Router, strParam: (v: string | strin
       const account = await createAccount(req.user!.accountId, { ...parsed.data, staffCode: viaDirectory ? null : code });
       if (code) await linkAccount(account.id, code);
       res.json({ account });
+    } catch (e) {
+      fail(res, e);
+    }
+  });
+
+  router.delete('/admin/accounts/:id', async (req: Request, res: Response) => {
+    if (!(await adminOnly(req, res))) return;
+    try {
+      res.json({ ok: true, ...(await deleteAccount(req.user!.accountId, strParam(req.params.id))) });
     } catch (e) {
       fail(res, e);
     }

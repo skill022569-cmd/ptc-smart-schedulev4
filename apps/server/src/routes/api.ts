@@ -77,7 +77,7 @@ import {
   type LoadedWorkspace,
 } from '../services/schedule-loader.service';
 import { applySegmentPlan, loadExceptionsFor, planJoin, planSplit, withPlan, type SegmentPlan } from '../services/segments.service';
-import { ensureLoginAccounts, RETIRED_USERNAMES } from '../services/accounts.service';
+import { accountExists, ensureLoginAccounts, RETIRED_USERNAMES } from '../services/accounts.service';
 import type { PeopleSyncSummary } from '../services/people-sync';
 import { previewPeopleSync } from '../services/people-sync.service';
 import { SCENARIOS_CATALOG_25 } from '../data/scenarios-catalog';
@@ -299,8 +299,17 @@ export function createApiRouter(): Router {
   registerBackupCronRoute(router);
 
   // Everything below needs a signed-in account.
-  router.use((req: Request, res: Response, next) => {
+  router.use(async (req: Request, res: Response, next) => {
     if (!req.user) return void res.status(401).json({ error: 'กรุณาเข้าสู่ระบบ' });
+    // A deleted account's token stops working (within a minute on other server instances). API tests sign
+    // tokens for made-up accounts and must not depend on a database, as logActivity.
+    if (!req.user.isPublicGuest && process.env.NODE_ENV !== 'test') {
+      try {
+        if (!(await accountExists(req.user.accountId))) return void res.status(401).json({ error: 'บัญชีนี้ถูกลบแล้ว กรุณาเข้าสู่ระบบด้วยบัญชีอื่น' });
+      } catch {
+        // database hiccup: let the route itself report it rather than logging everyone out
+      }
+    }
     next();
   });
   router.use(activityLogger);

@@ -454,6 +454,7 @@ export const api = {
   adminAccounts: () => rawRequest<{ accounts: AccountView[] }>('/api/admin/accounts'),
   createAccount: (body: { username: string; role: AccountRole; staffCode: string | null; password: string }) =>
     peopleMutate<{ account: AccountView }>('/api/admin/accounts', { method: 'POST', body: JSON.stringify(body) }),
+  deleteAccount: (accountId: string) => peopleMutate<{ ok: true; username: string }>(`/api/admin/accounts/${encodeURIComponent(accountId)}`, { method: 'DELETE' }),
   resetPassword: (accountId: string, password: string) =>
     mutateRequest<{ ok: true }>(`/api/admin/accounts/${encodeURIComponent(accountId)}/password`, { method: 'POST', body: JSON.stringify({ password }) }, true),
   changeOwnPassword: (current: string, next: string) =>

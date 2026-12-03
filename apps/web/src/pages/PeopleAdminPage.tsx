@@ -558,6 +558,7 @@ const LOG_TH: Record<string, string> = {
   create_account: 'สร้างบัญชี',
   people_sync_import: 'ปรับรายชื่อนักเรียน/ฝ่ายวิชาการ/บัญชีตามข้อมูลที่นำเข้า',
   delete_person: 'ลบข้อมูลนักเรียน/ฝ่ายวิชาการ',
+  delete_account: 'ลบบัญชีผู้ใช้',
   delete_teacher: 'ลบข้อมูลครู',
   backup: 'สำรองข้อมูล (ดาวน์โหลด)',
   backup_auto: 'สำรองข้อมูลอัตโนมัติ',
@@ -599,6 +600,7 @@ const ROUTE_TH: Array<[RegExp, string]> = [
   [/^POST \/backups/, 'สำรองข้อมูล'],
   [/^(PUT|POST) \/admin\/directory/, 'แก้ไขข้อมูลนักเรียน/ฝ่ายวิชาการ'],
   [/^PUT \/admin\/people/, 'แก้ไขข้อมูลครู'],
+  [/^DELETE \/admin\/accounts/, 'ลบบัญชีผู้ใช้'],
   [/^POST \/admin\/accounts/, 'จัดการบัญชีผู้ใช้'],
   [/^POST \/admin\/registrations/, 'ตัดสินคำขอลงทะเบียน'],
   [/^PUT \/staff\//, 'แก้โปรไฟล์ครู'],
@@ -694,6 +696,12 @@ function AccountsPanel() {
   const [shown, setShown] = useState<{ username: string; password: string } | null>(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  /** The signed-in admin's own account: it cannot delete itself. */
+  const [meId, setMeId] = useState('');
+  useEffect(() => {
+    api.me().then((s) => setMeId(s.user?.accountId ?? ''), () => undefined);
+  }, []);
   const load = () =>
     Promise.all([api.adminAccounts(), api.adminPeople()]).then(
       ([a, p]) => {
@@ -724,11 +732,31 @@ function AccountsPanel() {
       setBusy(false);
     }
   };
+  const remove = async (a: AccountView) => {
+    const who = [a.personCode, a.staffName].filter(Boolean).join(' · ');
+    if (!window.confirm(`ลบบัญชี ${a.username} (${ROLE_TH[a.role]}${who ? ` · ${who}` : ''})?
+เจ้าของบัญชีจะเข้าสู่ระบบไม่ได้อีก · ข้อมูลครู/นักเรียนยังอยู่ · บันทึกไว้ใน Log`)) return;
+    setBusy(true);
+    setErr('');
+    setShown(null);
+    setNotice('');
+    try {
+      await api.deleteAccount(a.id);
+      setNotice(`ลบบัญชี ${a.username} แล้ว`);
+      if (resetFor?.id === a.id) setResetFor(null);
+      await load();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1fr_22rem]">
       <div className="space-y-3">
         {err && <div className="anim-alert rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{err}</div>}
+        {notice && !err && <div className="anim-alert rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">✓ {notice}</div>}
         {shown && (
           <div className="anim-alert rounded-lg border border-gold-500 bg-gold-100 px-3 py-2 text-sm text-slate-800">
             บันทึกแล้ว — ส่งให้เจ้าของบัญชี: ชื่อผู้ใช้ <b className="font-mono">{shown.username}</b> รหัสผ่าน <b className="font-mono">{shown.password}</b>
@@ -778,13 +806,27 @@ function AccountsPanel() {
                         </button>
                       </form>
                     ) : (
-                      <button
-                        type="button"
-                        onClick={() => setResetFor({ id: a.id, username: a.username, password: randomPassword() })}
-                        className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium hover:bg-slate-50"
-                      >
-                        <KeyRound className="h-3.5 w-3.5" /> ตั้งรหัสผ่านใหม่
-                      </button>
+                      <span className="inline-flex gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setResetFor({ id: a.id, username: a.username, password: randomPassword() })}
+                          className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium hover:bg-slate-50"
+                        >
+                          <KeyRound className="h-3.5 w-3.5" /> ตั้งรหัสผ่านใหม่
+                        </button>
+                        {a.id !== meId && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void remove(a)}
+                            title="ลบบัญชีนี้"
+                            aria-label={`ลบบัญชี ${a.username}`}
+                            className="inline-flex items-center gap-1 rounded-md border border-rose-200 px-2 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" /> ลบ
+                          </button>
+                        )}
+                      </span>
                     )}
                   </td>
                 </tr>
