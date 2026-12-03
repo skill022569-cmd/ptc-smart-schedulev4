@@ -35,6 +35,32 @@ describe('7 import files as one Excel workbook', () => {
     await expect(xlsxToDataset7(Buffer.from(await empty.xlsx.writeBuffer()))).rejects.toThrow(/ชื่อชีต/);
   });
 
+  it('reads a workbook with other sheet names (groups, group_subjects, teacher_subjects …) or none known, by name or headers', async () => {
+    const files = scenarioToDataset7Files(q01) as Record<string, string>;
+    const named: Record<string, string> = {
+      timeslot: 'timeslots',
+      student_group: 'groups',
+      register: 'group_subjects',
+      subject: 'subjects',
+      teacher: 'teachers',
+      teach: 'teacher_subjects',
+      room: 'rooms',
+    };
+    const workbook = async (title: (key: string, i: number) => string) => {
+      const wb = new ExcelJS.Workbook();
+      Object.entries(files).forEach(([k, csv], i) => {
+        const ws = wb.addWorksheet(title(k, i));
+        for (const line of csv.trim().split(String.fromCharCode(10))) ws.addRow(line.split(','));
+      });
+      return xlsxToDataset7(Buffer.from(await wb.xlsx.writeBuffer()));
+    };
+    for (const out of [await workbook((k) => named[k]!), await workbook((_k, i) => `Sheet${i + 1}`)]) {
+      expect(out.ignored).toEqual([]);
+      expect(Object.keys(out.files).sort()).toEqual(Object.keys(files).sort());
+      for (const [k, v] of Object.entries(files)) expect(rowsOf(out.files[k as keyof typeof out.files]!)).toBe(rowsOf(v));
+    }
+  });
+
   it('downloads the data in the system as the 7 files, which import again unchanged (backup + extra sheet too)', async () => {
     // "In the system" = the sample after it went through the import (as the database holds it).
     const inSystem = (files: Record<string, string>) =>

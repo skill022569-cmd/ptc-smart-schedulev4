@@ -6,6 +6,8 @@
 import ExcelJS from 'exceljs';
 import { parse } from 'csv-parse/sync';
 import { DATASET7_FILE_KEYS, type Dataset7FileKey } from '@ptc/shared';
+import { detectDataset7FileKey } from './dataset7';
+import { normalizeHeader } from './mapping';
 
 export const SHEET_TH: Record<Dataset7FileKey, string> = {
   timeslot: 'คาบเรียนและเวลา',
@@ -70,7 +72,32 @@ const parenKey = (name: string) => /\(([a-z_]+)\)\s*$/.exec(name.trim().toLowerC
 const keyOfSheet = (name: string): Dataset7FileKey | undefined => {
   const n = name.trim().toLowerCase();
   const inParens = parenKey(name);
-  return DATASET7_FILE_KEYS.find((k) => k === inParens || k === n || `${k}.csv` === n || SHEET_TH[k] === name.trim());
+  return (
+    DATASET7_FILE_KEYS.find((k) => k === inParens || k === n || `${k}.csv` === n || SHEET_TH[k] === name.trim()) ??
+    // Same names a CSV file may have: groups, subjects, timeslots, group_subjects, teacher_subjects …
+    detectDataset7FileKey(name) ??
+    undefined
+  );
+};
+
+/**
+ * A sheet whose name is not known is matched by its header row (the columns of the competition files),
+ * e.g. group_id + subject_id = register, teacher_id + subject_id = teach.
+ */
+export const keyOfHeaders = (headers: string[]): Dataset7FileKey | undefined => {
+  // group_code / subject_code / teacher_code / room_code count as the *_id column.
+  const h = new Set(headers.map((x) => normalizeHeader(x).replace(/^(group|subject|teacher|room)code$/, '$1id')).filter(Boolean));
+  const has = (...cols: string[]) => cols.every((c) => h.has(c));
+  if (has('timeslotid') || has('day', 'period', 'starttime')) return 'timeslot';
+  // register = group + subject with hours / periods; teach = teacher + subject (a group column is optional).
+  const registerCols = ['theoryhours', 'practicehours', 'periodsperweek', 'credit', 'credits', 'offeringcode'].some((c) => h.has(c));
+  if (has('groupid', 'subjectid') && (registerCols || !h.has('teacherid'))) return 'register';
+  if (has('teacherid', 'subjectid')) return 'teach';
+  if (has('teacherid') && (h.has('teachername') || h.has('fullname') || h.has('name'))) return 'teacher';
+  if (has('roomid')) return 'room';
+  if (has('subjectid') && (h.has('subjectname') || h.has('theoryhours'))) return 'subject';
+  if (has('groupid')) return 'student_group';
+  return undefined;
 };
 
 const keyOfPeopleSheet = (name: string): PeopleSheetKey | undefined => {
@@ -93,13 +120,18 @@ export async function xlsxToDataset7(
   const people: Partial<Record<PeopleSheetKey, string>> = {};
   const ignored: string[] = [];
   wb.eachSheet((ws) => {
-    const key = keyOfSheet(ws.name);
-    const personKey = key ? undefined : keyOfPeopleSheet(ws.name);
+    // The guide and the read-only timetable of a backup are never data.
+    if (ws.name === 'คำอธิบาย' || ws.name.trim().endsWith('(output)')) return;
+    const width = ws.getRow(1).cellCount;
+    const headers = Array.from({ length: width }, (_, i) => ws.getRow(1).getCell(i + 1).text.trim());
+    const personKey0 = keyOfPeopleSheet(ws.name);
+    let key = keyOfSheet(ws.name) ?? (personKey0 ? undefined : keyOfHeaders(headers));
+    if (key && files[key]) key = undefined; // the first sheet of a kind wins
+    const personKey = key ? undefined : personKey0;
     if (!key && !personKey) {
-      if (ws.name !== 'คำอธิบาย' && !ws.name.endsWith('(output)')) ignored.push(ws.name);
+      ignored.push(ws.name);
       return;
     }
-    const width = ws.getRow(1).cellCount;
     const lines: string[] = [];
     ws.eachRow({ includeEmpty: false }, (row) => {
       const cells = Array.from({ length: width }, (_, i) => row.getCell(i + 1).text.trim());
