@@ -41,6 +41,12 @@ import {
 /** Highest period number accepted anywhere: 13 = 20:00–21:00 when period 1 starts at 08:00 (the college teaches until 21:00). */
 export const MAX_PERIOD = 13;
 
+/** Default student count when `student_group.csv` omits `student_count`. */
+export const DEFAULT_STUDENT_COUNT = 30;
+
+/** Default room capacity when `room.csv` omits `capacity` (large enough for combined groups under H04). */
+export const DEFAULT_ROOM_CAPACITY = 100;
+
 /** One-hour periods after the last one, up to MAX_PERIOD (times as HH:MM:SS). */
 export function periodsAfter(last: { period: number; endTime: string }): Array<{ period: number; startTime: string; endTime: string }> {
   const [h, m] = last.endTime.split(':').map(Number);
@@ -386,6 +392,51 @@ export function parseTime(value: string): string | null {
   return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
 }
 
+/** Parse a period number (`1`–`13`, `01`–`13`, or prefixed `P01`–`P13` / `p1`–`p13`). */
+export function parsePeriod(value: string): number | null {
+  const m = /^(?:p\s*)?(\d+)$/i.exec(value.trim());
+  if (!m) return null;
+  const n = Number(m[1]);
+  return Number.isInteger(n) && n >= 1 && n <= MAX_PERIOD ? n : null;
+}
+
+/** Infer year number (1–5) from the digit after a dot in a group name/code (e.g. `ชทส.1`, `สทส.2/1`). */
+function inferYearFromLabel(value: string): number | null {
+  const m = /\.([1-5])(?!\d)/.exec(value);
+  return m ? Number(m[1]) : null;
+}
+
+const THAI_TITLE_PREFIX = /^(?:ว่าที่\s*ร\.ต\.|ผศ\.ดร\.|รศ\.ดร\.|ศ\.ดร\.|ผศ\.|รศ\.|ศ\.|ดร\.|อาจารย์|อ\.|ครู|นางสาว|น\.ส\.|นาย|นาง)\s*/;
+
+function normalizePersonName(name: string): string {
+  return name.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function stripPersonTitle(name: string): string {
+  let s = normalizePersonName(name);
+  let prev: string;
+  do {
+    prev = s;
+    s = s.replace(THAI_TITLE_PREFIX, '').trim();
+  } while (s !== prev);
+  return s;
+}
+
+function parseOptionalBool<F extends Dataset7FileKey>(
+  r: RowReader<F>,
+  field: Dataset7FieldMap[F],
+  extraTrue: readonly string[] = [],
+  extraFalse: readonly string[] = [],
+): boolean | undefined {
+  const raw = r.raw(field);
+  if (raw === '') return undefined;
+  const v = raw.toLowerCase();
+  if (TRUE_WORDS.has(v) || extraTrue.includes(v)) return true;
+  if (FALSE_WORDS.has(v) || extraFalse.includes(v)) return false;
+  r.invalid(field, raw, 'ค่า true/false, 1/0, Y/N หรือ ใช่/ไม่', false);
+  return undefined;
+}
+
 function parseLevel(value: string): EducationLevel | null {
   const v = normalizeHeader(value);
   if (v === '') return null;
@@ -477,7 +528,11 @@ function parseTimeslots(table: CsvTable, columns: Columns<'timeslot'>, issues: D
   for (const record of table.records) {
     const r = new RowReader('timeslot', record, columns, issues);
     const day = r.day('day');
-    const period = r.int('period', { required: true, min: 1, max: MAX_PERIOD });
+    const periodRaw = r.raw('period');
+    const period = periodRaw === '' ? null : parsePeriod(periodRaw);
+    if (period === null) {
+      r.invalid('period', periodRaw, `จำนวนเต็มระหว่าง 1–${MAX_PERIOD} หรือรูปแบบ P01–P${MAX_PERIOD}`, true);
+    }
     let startRaw = r.raw('startTime');
     let endRaw = r.raw('endTime');
     // A single "time" cell may hold the full range: 08:00-09:00
@@ -493,9 +548,17 @@ function parseTimeslots(table: CsvTable, columns: Columns<'timeslot'>, issues: D
     if (startTime && endTime && endTime <= startTime) {
       r.invalid('endTime', endRaw, `เวลาที่มากกว่าเวลาเริ่ม (${startTime})`, false);
     }
-    const kind = parseKind(r.raw('kind'));
-    if (kind === null) r.invalid('kind', r.raw('kind'), 'ประเภทคาบ class/lunch/break หรือ เรียน/พักกลางวัน/พัก', false);
-    if (r.broken) continue;
+    const kindRaw = r.raw('kind');
+    const parsedKind = parseKind(kindRaw);
+    if (parsedKind === null) r.invalid('kind', kindRaw, 'ประเภทคาบ class/lunch/break หรือ เรียน/พักกลางวัน/พัก', false);
+    const isLunch = parseOptionalBool(r, 'isLunch', ['lunch', 'พักกลางวัน', 'พักเที่ยง'], ['class', 'เรียน', 'ปกติ']);
+    const teachingAllowed = parseOptionalBool(r, 'teachingAllowed');
+    let kind: TimeslotKind = parsedKind ?? 'class';
+    if (isLunch === true) kind = 'lunch';
+    else if (teachingAllowed === false && kind === 'class') kind = 'break';
+    if (r.broken || period === null) continue;
+    // When timeslot.csv has no shift column (e.g. competition P01–P12), keep all periods on 'day' so regular groups can use them.
+    const shift: Shift = columns.shift === undefined ? 'day' : parseShift(r.raw('shift'), period);
     rows.push({
       rowNo: r.line,
       slotId: r.text('slotId'),
@@ -503,8 +566,10 @@ function parseTimeslots(table: CsvTable, columns: Columns<'timeslot'>, issues: D
       period,
       startTime: startTime ?? '',
       endTime: endTime ?? '',
-      shift: parseShift(r.raw('shift'), period),
-      kind: kind ?? 'class',
+      shift,
+      kind,
+      ...(isLunch !== undefined ? { isLunch } : {}),
+      ...(teachingAllowed !== undefined ? { teachingAllowed } : {}),
     });
   }
   return rows;
@@ -516,17 +581,54 @@ function parseStudentGroups(
   issues: DataCheckIssue[],
 ): StudentGroupCsvRow[] {
   const rows: StudentGroupCsvRow[] = [];
+  if (columns.studentCount === undefined) {
+    issues.push({
+      severity: 'warning',
+      code: 'MISSING_COLUMN',
+      file: 'student_group',
+      row: 1,
+      message: `ไฟล์ student_group.csv ไม่มีคอลัมน์ "จำนวนนักเรียน" ระบบใช้ค่าเริ่มต้น ${DEFAULT_STUDENT_COUNT} คนต่อกลุ่ม`,
+      suggestions: ['เพิ่มคอลัมน์ student_count ใน student_group.csv หากต้องการระบุจำนวนนักเรียนจริงของแต่ละกลุ่ม'],
+    });
+  }
   for (const record of table.records) {
     const r = new RowReader('student_group', record, columns, issues);
     const groupCode = r.text('groupCode', true);
-    const studentCount = r.int('studentCount', { required: true, min: 1 });
+    let studentCount: number;
+    if (columns.studentCount === undefined) {
+      studentCount = DEFAULT_STUDENT_COUNT;
+    } else if (r.raw('studentCount') === '') {
+      studentCount = DEFAULT_STUDENT_COUNT;
+      issues.push({
+        severity: 'warning',
+        code: 'INVALID_ROW',
+        file: 'student_group',
+        row: r.line,
+        message: `แถวที่ ${r.line} ของ student_group.csv ไม่ได้ระบุ "จำนวนนักเรียน" ระบบใช้ค่าเริ่มต้น ${DEFAULT_STUDENT_COUNT} คน`,
+        suggestions: [`ระบุจำนวนนักเรียนของกลุ่ม ${groupCode || `(แถว ${r.line})`} ในคอลัมน์ student_count`],
+      });
+    } else {
+      studentCount = r.int('studentCount', { required: true, min: 1 });
+    }
     const groupName = r.text('groupName');
     const levelRaw = r.raw('level');
     let level = parseLevel(levelRaw);
     if (levelRaw !== '' && level === null) r.invalid('level', levelRaw, ' ปวช. หรือ ปวส.', false);
     if (level === null) level = parseLevel(groupCode) ?? (groupName ? parseLevel(groupName) : null);
-    const yearNo = r.int('yearNo', { min: 1, max: 5 });
-    const lunchPeriod = r.int('lunchPeriod', { min: 1, max: MAX_PERIOD });
+    if (level === null) {
+      const nameForLevel = groupName ?? groupCode;
+      if (nameForLevel) level = nameForLevel.trim().startsWith('ส') ? 'ปวส.' : 'ปวช.';
+    }
+    let yearNo = r.int('yearNo', { min: 1, max: 5 });
+    if (yearNo === null) {
+      yearNo = (groupName ? inferYearFromLabel(groupName) : null) ?? inferYearFromLabel(groupCode);
+    }
+    const lunchRaw = r.raw('lunchPeriod');
+    let lunchPeriod: number | null = null;
+    if (lunchRaw !== '') {
+      lunchPeriod = parsePeriod(lunchRaw);
+      if (lunchPeriod === null) r.invalid('lunchPeriod', lunchRaw, `จำนวนเต็มระหว่าง 1–${MAX_PERIOD}`, false);
+    }
     const allowedDays = r.days('allowedDays');
     const unavailableSlots = r.slots('unavailableSlots');
     if (r.broken) continue;
@@ -555,7 +657,13 @@ function parseRegisters(table: CsvTable, columns: Columns<'register'>, issues: D
     const groupRaw = r.text('groupCodes', true);
     const groupCodes = splitGroupCodes(groupRaw);
     if (groupRaw !== '' && groupCodes.length === 0) r.invalid('groupCodes', groupRaw, 'รหัสกลุ่มเรียน เช่น G1 หรือ G1;G2', true);
-    const periodsPerWeek = r.int('periodsPerWeek', { min: 1, max: 60 });
+    let periodsPerWeek = r.int('periodsPerWeek', { min: 1, max: 60 });
+    const theoryHours = r.int('theoryHours', { min: 0, max: 40 });
+    const practiceHours = r.int('practiceHours', { min: 0, max: 40 });
+    if (periodsPerWeek === null && (theoryHours !== null || practiceHours !== null)) {
+      const sum = (theoryHours ?? 0) + (practiceHours ?? 0);
+      if (sum > 0) periodsPerWeek = sum;
+    }
     const sectionNo = r.int('sectionNo', { min: 1 });
     if (r.broken) continue;
     rows.push({
@@ -564,6 +672,8 @@ function parseRegisters(table: CsvTable, columns: Columns<'register'>, issues: D
       subjectCode,
       groupCodes,
       periodsPerWeek,
+      ...(theoryHours !== null ? { theoryHours } : {}),
+      ...(practiceHours !== null ? { practiceHours } : {}),
       sectionNo,
       teacherCode: r.text('teacherCode'),
     });
@@ -657,12 +767,36 @@ function parseTeaches(table: CsvTable, columns: Columns<'teach'>, issues: DataCh
 
 function parseRooms(table: CsvTable, columns: Columns<'room'>, issues: DataCheckIssue[]): RoomCsvRow[] {
   const rows: RoomCsvRow[] = [];
+  if (columns.capacity === undefined) {
+    issues.push({
+      severity: 'warning',
+      code: 'MISSING_COLUMN',
+      file: 'room',
+      row: 1,
+      message: `ไฟล์ room.csv ไม่ระบุความจุ ถือว่าไม่จำกัด (ระบบตั้งค่าเริ่มต้น ${DEFAULT_ROOM_CAPACITY} ที่นั่งต่อห้อง)`,
+      suggestions: ['เพิ่มคอลัมน์ capacity ใน room.csv หากต้องการให้ระบบตรวจสอบความจุจริงของแต่ละห้อง'],
+    });
+  }
   for (const record of table.records) {
     const r = new RowReader('room', record, columns, issues);
     const roomCode = r.text('roomCode', true);
-    // Official room.csv has only room_id,room_name: 0 = unknown, filled in parseDataset7.
-    const capacity =
-      columns.capacity === undefined ? 0 : r.int('capacity', { required: true, min: 1, max: 5000 });
+    // Official room.csv has no capacity column: 0 = unknown, filled in parseDataset7.
+    let capacity: number;
+    if (columns.capacity === undefined) {
+      capacity = 0;
+    } else if (r.raw('capacity') === '') {
+      capacity = 0;
+      issues.push({
+        severity: 'warning',
+        code: 'INVALID_ROW',
+        file: 'room',
+        row: r.line,
+        message: `แถวที่ ${r.line} ของ room.csv ไม่ระบุความจุ ถือว่าไม่จำกัด (ระบบตั้งค่าเริ่มต้น ${DEFAULT_ROOM_CAPACITY} ที่นั่ง)`,
+        suggestions: [`ระบุความจุของห้อง ${roomCode || `(แถว ${r.line})`} ในคอลัมน์ capacity`],
+      });
+    } else {
+      capacity = r.int('capacity', { required: true, min: 1, max: 5000 });
+    }
     if (r.broken) continue;
     const typeRaw = r.raw('roomType');
     rows.push({
@@ -675,6 +809,69 @@ function parseRooms(table: CsvTable, columns: Columns<'room'>, issues: DataCheck
     });
   }
   return rows;
+}
+
+/**
+ * Competition `student_group.csv` has both `group_id` (e.g. `G01`, referenced by `register.csv`)
+ * and `group_code` (college 9-digit code). When both columns exist and no manual override was set,
+ * pick whichever column matches `register.csv` (preferring `group_id` on ties / empty register).
+ */
+function alignStudentGroupIdColumn(
+  studentGroup: { table: CsvTable; columns: Columns<'student_group'> },
+  registers: readonly RegisterCsvRow[],
+): void {
+  const normalized = studentGroup.table.headers.map(normalizeHeader);
+  const idxId = normalized.indexOf('groupid');
+  const idxCode = normalized.indexOf('groupcode');
+  if (idxId < 0 || idxCode < 0 || studentGroup.columns.groupCode !== idxCode) return;
+
+  const idValues = new Set(studentGroup.table.records.map((rec) => (rec.cells[idxId] ?? '').trim().toUpperCase()).filter(Boolean));
+  const codeValues = new Set(studentGroup.table.records.map((rec) => (rec.cells[idxCode] ?? '').trim().toUpperCase()).filter(Boolean));
+  let idMatches = 0;
+  let codeMatches = 0;
+  for (const reg of registers) {
+    for (const gc of reg.groupCodes) {
+      const k = gc.trim().toUpperCase();
+      if (idValues.has(k)) idMatches++;
+      if (codeValues.has(k)) codeMatches++;
+    }
+  }
+  if (idMatches >= codeMatches) studentGroup.columns.groupCode = idxId;
+}
+
+/** Match `advisor_name` (teacher full name) against `teacher.csv` → `teacherCode`, and inherit department if missing. */
+function resolveGroupAdvisors(studentGroups: StudentGroupCsvRow[], teachers: readonly TeacherCsvRow[]): void {
+  const teacherCodes = new Set<string>();
+  const byExactName = new Map<string, string[]>();
+  const byBareName = new Map<string, string[]>();
+  const deptByCode = new Map<string, string>();
+  for (const t of teachers) {
+    const codeKey = t.teacherCode.trim().toUpperCase();
+    teacherCodes.add(codeKey);
+    if (t.departmentCode && !deptByCode.has(codeKey)) deptByCode.set(codeKey, t.departmentCode);
+    const exact = normalizePersonName(t.fullName);
+    if (exact) byExactName.set(exact, [...(byExactName.get(exact) ?? []), t.teacherCode]);
+    const bare = stripPersonTitle(t.fullName);
+    if (bare) byBareName.set(bare, [...(byBareName.get(bare) ?? []), t.teacherCode]);
+  }
+  for (const g of studentGroups) {
+    if (g.advisorCode) {
+      const rawKey = g.advisorCode.trim().toUpperCase();
+      if (!teacherCodes.has(rawKey)) {
+        const exactMatches = byExactName.get(normalizePersonName(g.advisorCode));
+        if (exactMatches?.length === 1) {
+          g.advisorCode = exactMatches[0]!;
+        } else {
+          const bareMatches = byBareName.get(stripPersonTitle(g.advisorCode));
+          if (bareMatches?.length === 1) g.advisorCode = bareMatches[0]!;
+        }
+      }
+    }
+    if (!g.departmentCode && g.advisorCode) {
+      const dept = deptByCode.get(g.advisorCode.trim().toUpperCase());
+      if (dept) g.departmentCode = dept;
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -706,18 +903,26 @@ export function parseDataset7(files: Dataset7Files, columnMapping?: Dataset7Colu
   const teach = prepare('teach', pickFile(files, 'teach'), mapping, issues);
   const room = prepare('room', pickFile(files, 'room'), mapping, issues);
 
+  const registers = register ? parseRegisters(register.table, register.columns, issues) : [];
+  if (studentGroup && !columnMapping?.student_group?.groupCode) {
+    alignStudentGroupIdColumn(studentGroup, registers);
+  }
   const studentGroups = studentGroup ? parseStudentGroups(studentGroup.table, studentGroup.columns, issues) : [];
+  const teachers = teacher ? parseTeachers(teacher.table, teacher.columns, issues) : [];
+  resolveGroupAdvisors(studentGroups, teachers);
+
   const rooms = room ? parseRooms(room.table, room.columns, issues) : [];
-  // Rooms without a capacity fit the largest group, so H04 never blocks a dataset that has no capacity data.
+  // Rooms without a capacity column default to at least DEFAULT_ROOM_CAPACITY (100) so combined groups fit (H04).
   const largestGroup = studentGroups.reduce((m, g) => Math.max(m, g.studentCount), 1);
-  for (const rm of rooms) if (rm.capacity === 0) rm.capacity = largestGroup;
+  const fallbackCapacity = Math.max(DEFAULT_ROOM_CAPACITY, largestGroup);
+  for (const rm of rooms) if (rm.capacity === 0) rm.capacity = fallbackCapacity;
 
   return {
     timeslots: timeslot ? parseTimeslots(timeslot.table, timeslot.columns, issues) : [],
     studentGroups,
-    registers: register ? parseRegisters(register.table, register.columns, issues) : [],
+    registers,
     subjects: subject ? parseSubjects(subject.table, subject.columns, issues) : [],
-    teachers: teacher ? parseTeachers(teacher.table, teacher.columns, issues) : [],
+    teachers,
     teaches: teach ? parseTeaches(teach.table, teach.columns, issues) : [],
     rooms,
     presentFiles,

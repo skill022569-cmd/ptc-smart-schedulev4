@@ -30,12 +30,14 @@ const DEPARTMENT_ALIASES = ['department_code', 'department', 'dept', 'รหั�
 export const DEFAULT_COLUMN_MAPPING: Dataset7ColumnMapping = {
   timeslot: {
     slotId: ['timeslot_id', 'slot_id', 'time_slot_id', 'รหัสคาบเรียน', 'รหัสคาบ'],
-    day: ['day', 'day_of_week', 'dow', 'weekday', 'วัน', 'วันที่สอน', 'วันในสัปดาห์'],
+    day: ['day', 'day_of_week', 'dow', 'weekday', 'day_name', 'วัน', 'วันที่สอน', 'วันในสัปดาห์'],
     period: ['period', 'period_no', 'slot', 'slot_no', 'คาบ', 'คาบที่', 'คาบเรียน'],
     startTime: ['start_time', 'start', 'time_start', 'from', 'time', 'เวลาเริ่ม', 'เริ่ม', 'เวลา'],
     endTime: ['end_time', 'end', 'time_end', 'to', 'เวลาสิ้นสุด', 'เวลาเลิก', 'สิ้นสุด'],
     shift: ['shift', 'session', 'ช่วง', 'ช่วงเวลา', 'ภาค'],
-    kind: ['slot_type', 'type', 'kind', 'is_break', 'break', 'lunch', 'ประเภทคาบ', 'ประเภท', 'พัก'],
+    kind: ['slot_type', 'type', 'kind', 'is_break', 'break', 'ประเภทคาบ', 'ประเภท', 'พัก'],
+    isLunch: ['is_lunch', 'lunch', 'is_lunch_break', 'พักกลางวัน', 'เป็นคาบพักกลางวัน'],
+    teachingAllowed: ['teaching_allowed', 'allow_teaching', 'can_teach', 'teachable', 'อนุญาตให้สอน', 'สอนได้'],
   },
   student_group: {
     groupCode: ['group_code', 'group_id', 'group', 'code', 'id', 'รหัสกลุ่มเรียน', 'รหัสกลุ่ม', 'กลุ่มเรียน', 'กลุ่ม'],
@@ -57,7 +59,18 @@ export const DEFAULT_COLUMN_MAPPING: Dataset7ColumnMapping = {
     lunchPeriod: ['lunch_period', 'lunch', 'คาบพักกลางวัน', 'คาบพัก', 'พักกลางวัน'],
     allowedDays: ['allowed_days', 'days', 'study_days', 'วันเรียน', 'วันที่เรียน'],
     unavailableSlots: SLOT_ALIASES,
-    advisorCode: ['advisor', 'advisor_code', 'advisor_teacher', 'homeroom_teacher', 'ครูที่ปรึกษา', 'รหัสครูที่ปรึกษา', 'อาจารย์ที่ปรึกษา'],
+    advisorCode: [
+      'advisor',
+      'advisor_code',
+      'advisor_id',
+      'advisor_name',
+      'advisor_teacher',
+      'homeroom_teacher',
+      'ครูที่ปรึกษา',
+      'รหัสครูที่ปรึกษา',
+      'ชื่อครูที่ปรึกษา',
+      'อาจารย์ที่ปรึกษา',
+    ],
   },
   register: {
     offeringCode: ['offering_code', 'offering_id', 'register_id', 'register_code', 'id', 'รหัสการลงทะเบียน', 'รหัสลงทะเบียน'],
@@ -72,6 +85,8 @@ export const DEFAULT_COLUMN_MAPPING: Dataset7ColumnMapping = {
       'จำนวนคาบ',
       'ชั่วโมงต่อสัปดาห์',
     ],
+    theoryHours: ['theory_hours', 'theory', 'lecture_hours', 't', 'ท', 'ทฤษฎี', 'ชั่วโมงทฤษฎี'],
+    practiceHours: ['practice_hours', 'practice', 'lab_hours', 'p', 'ป', 'ปฏิบัติ', 'ชั่วโมงปฏิบัติ'],
     sectionNo: ['section_no', 'section', 'sec', 'ตอนเรียน', 'ตอน'],
     teacherCode: ['teacher_code', 'teacher_id', 'teacher', 'รหัสครู', 'ครูผู้สอน', 'ผู้สอน', 'ครู'],
   },
@@ -119,7 +134,7 @@ export const DEFAULT_COLUMN_MAPPING: Dataset7ColumnMapping = {
 /** Fields that must be present as a column for the file to be usable. */
 export const REQUIRED_FIELDS: { [F in Dataset7FileKey]: Dataset7FieldMap[F][] } = {
   timeslot: ['day', 'period'],
-  student_group: ['groupCode', 'studentCount'],
+  student_group: ['groupCode'],
   register: ['subjectCode', 'groupCodes'],
   subject: ['subjectCode', 'theoryHours'],
   teacher: ['teacherCode'],
@@ -129,12 +144,15 @@ export const REQUIRED_FIELDS: { [F in Dataset7FileKey]: Dataset7FieldMap[F][] } 
 
 /** Thai labels for normalized fields (used in Data Check messages). */
 export const FIELD_LABELS_TH: Record<string, string> = {
+  slotId: 'รหัสคาบเรียน',
   day: 'วัน',
   period: 'คาบ',
   startTime: 'เวลาเริ่ม',
   endTime: 'เวลาสิ้นสุด',
   shift: 'ช่วงเวลา',
   kind: 'ประเภทคาบ',
+  isLunch: 'คาบพักกลางวัน',
+  teachingAllowed: 'อนุญาตให้สอน',
   groupCode: 'รหัสกลุ่มเรียน',
   groupCodes: 'รหัสกลุ่มเรียน',
   groupName: 'ชื่อกลุ่มเรียน',
@@ -241,13 +259,30 @@ export function resolveColumns<F extends Dataset7FileKey>(
 // ---------------------------------------------------------------------------
 
 const ROOM_TYPE_ALIASES: Record<string, string[]> = {
-  theory: ['theory', 'classroom', 'class', 'lecture', 'normal', 'ทฤษฎี', 'ห้องทฤษฎี', 'ห้องเรียน', 'ห้องเรียนทฤษฎี', 'ห้องเรียนปกติ'],
+  theory: [
+    'theory',
+    'classroom',
+    'class',
+    'lecture',
+    'normal',
+    'ทฤษฎี',
+    'ห้องทฤษฎี',
+    'ห้องเรียน',
+    'ห้องเรียนทฤษฎี',
+    'ห้องเรียนปกติ',
+    'ห้องเรียนทั่วไป',
+    'ห้องเรียนภาษาจีน',
+    'ห้องภาษาจีน',
+    'ห้องเรียนภาษา',
+    'ห้องเรียนภาษาอังกฤษ',
+  ],
   lecture_hall: ['lecture_hall', 'hall', 'auditorium', 'ห้องบรรยาย', 'ห้องประชุม', 'หอประชุม'],
   lab_com: ['lab_com', 'lab_computer', 'computer_lab', 'computer', 'com', 'lab', 'ห้องคอม', 'ห้องคอมพิวเตอร์', 'ห้องปฏิบัติการคอมพิวเตอร์', 'คอมพิวเตอร์'],
   lab_network: ['lab_network', 'network_lab', 'network', 'ห้องเครือข่าย', 'ห้องปฏิบัติการเครือข่าย', 'เครือข่าย'],
   lab_ai: ['lab_ai', 'ai_lab', 'ai', 'ห้องปัญญาประดิษฐ์', 'ห้องปฏิบัติการปัญญาประดิษฐ์', 'ปัญญาประดิษฐ์'],
   lab_graphic: ['lab_graphic', 'graphic_lab', 'graphic', 'graphics', 'ห้องกราฟิก', 'ห้องปฏิบัติการกราฟิก', 'กราฟิก'],
   activity_yard: ['activity_yard', 'yard', 'field', 'gym', 'ลานกิจกรรม', 'สนาม', 'ลาน', 'โรงยิม'],
+  dome: ['dome', 'โดม', 'โดมอเนกประสงค์'],
 };
 
 const ROOM_TYPE_LOOKUP = new Map<string, string>(

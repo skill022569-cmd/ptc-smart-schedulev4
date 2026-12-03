@@ -594,6 +594,10 @@ export interface TimeslotCsvRow extends CsvRowMeta {
   endTime: string;
   shift: Shift;
   kind: TimeslotKind;
+  /** Optional `is_lunch` flag from competition timeslot.csv. */
+  isLunch?: boolean;
+  /** Optional `teaching_allowed` flag from competition timeslot.csv (`false` = non-teaching slot). */
+  teachingAllowed?: boolean;
 }
 
 /** `student_group.csv` */
@@ -616,8 +620,12 @@ export interface RegisterCsvRow extends CsvRowMeta {
   offeringCode: string | null;
   subjectCode: string;
   groupCodes: string[];
-  /** Explicit periods/week; null = theory + practice hours of the subject. */
+  /** Explicit periods/week (or `theoryHours + practiceHours` when provided); null = theory + practice hours of the subject. */
   periodsPerWeek: number | null;
+  /** Optional theory hours column from competition register.csv. */
+  theoryHours?: number | null;
+  /** Optional practice hours column from competition register.csv. */
+  practiceHours?: number | null;
   sectionNo: number | null;
   teacherCode: string | null;
 }
