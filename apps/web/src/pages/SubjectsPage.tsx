@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, BookPlus, RefreshCw, Search, Wand2 } from 'lucide-react';
-import { ROOM_TYPE_LABELS_TH, groupDisplayName, isClosedRoom, roomDisplayName, roomTypeLabelTh } from '@ptc/shared';
+import { groupDisplayName, isClosedRoom, roomDisplayName, roomTypeLabelTh } from '@ptc/shared';
 import { PageSkeleton } from '../components/PageSkeleton';
 import { api, type NewSubject } from '../lib/api';
 import type { ScheduleWorkspacePayload } from '../types/ui';
@@ -336,13 +336,6 @@ export function SubjectsPage({
                   </optgroup>
                 );
               })}
-              {Object.entries(ROOM_TYPE_LABELS_TH)
-                .filter(([code]) => !c.roomTypes.some((r) => r.code === code))
-                .map(([code, label]) => (
-                  <option key={code} value={`code:${code}`}>
-                    {label}
-                  </option>
-                ))}
             </select>
           </label>
           <fieldset className="text-sm">

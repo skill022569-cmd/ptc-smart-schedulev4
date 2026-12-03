@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertCircle, Bot, CheckCircle2, Database, Download, FileSpreadsheet, FileText, Play, RefreshCw, Upload } from 'lucide-react';
+import { AlertCircle, Bot, CheckCircle2, Database, Download, FileSpreadsheet, FileText, Play, Upload } from 'lucide-react';
 import { api, type PeopleSyncSummary } from '../lib/api';
 import type { Dataset7ValidationResult, RunResponse } from '../types/ui';
 
@@ -148,14 +148,6 @@ export function ImportPage({ profile, onCommitted }: { profile: string; onCommit
     );
   };
 
-  /** Fill the 7 boxes with what is in the system, so one or two can be replaced and the rest kept. */
-  const useCurrent = () => {
-    if (!current) return;
-    setFiles({ ...current.files });
-    setValidation(null);
-    setStatus('ใส่ข้อมูลที่มีในระบบครบ 7 ช่องแล้ว — เลือกไฟล์ที่แก้ไขแล้วแทนช่องที่ต้องการ แล้วกด "ตรวจสอบ Data Check"');
-  };
-
   const runPreview = async () => {
     setStatus('กำลังตรวจความสัมพันธ์ข้ามไฟล์ (Data Check)...');
     setError('');
@@ -226,14 +218,6 @@ export function ImportPage({ profile, onCommitted }: { profile: string; onCommit
           <p className="text-sm text-slate-500">ข้อมูล 7 ชุดที่ใช้จัดตาราง (ไฟล์ .csv หรือ Excel ไฟล์เดียว 7 ชีต) · ระบบตรวจว่าข้อมูลครบและเชื่อมกันถูกต้องก่อนบันทึก</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <a
-            href="/downloads/ptc-demo-college.xlsx"
-            download="ptc-demo-college.xlsx"
-            title="วิทยาลัยตัวอย่าง 6 แผนก 25 กลุ่มเรียน 51 ครู 34 ห้อง — ผ่าน Data Check ไม่มีคำเตือน"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-2 text-sm font-medium text-emerald-800 hover:bg-emerald-50"
-          >
-            <Download className="h-4 w-4" /> ไฟล์ Excel ตัวอย่างวิทยาลัย
-          </a>
           <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800" title="ไฟล์ .xlsx ที่มี 7 ชีต ชื่อชีตตามไฟล์ เช่น teacher, room">
             <Upload className="h-4 w-4" /> นำเข้าไฟล์ Excel
             <input
@@ -270,20 +254,9 @@ export function ImportPage({ profile, onCommitted }: { profile: string; onCommit
       {status && <div className="rounded-lg border border-indigo-200 bg-indigo-50 p-3 text-sm text-indigo-800">{status}</div>}
       {error && <div className="anim-alert rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-slate-500">
-          แต่ละช่องดาวน์โหลดข้อมูลที่มีในระบบเป็น Excel หรือ CSV ไปแก้ไขเพิ่มเติมได้ แล้วนำกลับเข้ามาที่ช่องเดิมหรือปุ่มนำเข้าด้านบน
-        </p>
-        <button
-          type="button"
-          disabled={!current}
-          onClick={useCurrent}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-          title="ใส่ข้อมูลที่มีในระบบครบ 7 ช่อง แล้วค่อยเปลี่ยนเฉพาะช่องที่แก้ไข"
-        >
-          <RefreshCw className="h-4 w-4" /> ใช้ข้อมูลในระบบทั้ง 7 ช่อง
-        </button>
-      </div>
+      <p className="text-sm text-slate-500">
+        แต่ละช่องดาวน์โหลดข้อมูลที่มีในระบบเป็น Excel หรือ CSV ไปแก้ไขเพิ่มเติมได้ แล้วนำกลับเข้ามาที่ช่องเดิมหรือปุ่มนำเข้าด้านบน
+      </p>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {FILE_KEYS.map((key) => {
