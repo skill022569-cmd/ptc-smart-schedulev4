@@ -109,6 +109,7 @@ function PeoplePanel({ kind }: { kind: Kind }) {
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [sel, setSel] = useState<Set<string>>(new Set());
   const t = KIND_TEXT[kind];
 
   const load = async () => {
@@ -133,6 +134,7 @@ function PeoplePanel({ kind }: { kind: Kind }) {
       if (kind === 'student') api.registerOptions().then((o) => setGroups(o.groups), () => undefined);
     };
     refresh();
+    setSel(new Set());
     // An import (here or in another tab) changes the lists: show them at once, no page refresh.
     return onPeopleChanged(refresh);
   }, [kind]);
@@ -144,8 +146,9 @@ function PeoplePanel({ kind }: { kind: Kind }) {
   }, [rows, q]);
 
   if (!rows) return err ? <Alert tone="err">{err}</Alert> : <PageSkeleton cards={1} />;
+  const chosen = rows.filter((r) => sel.has(r.code));
 
-  const run = async (send: () => Promise<string>) => {
+  const run =async (send: () => Promise<string>) => {
     setBusy(true);
     setErr('');
     setMsg('');
@@ -185,11 +188,19 @@ function PeoplePanel({ kind }: { kind: Kind }) {
       (e) => setErr(errText(e)),
     );
   };
-  const remove = (r: Row) => {
-    if (!window.confirm(`ลบ ${r.code} ${r.name} ออกจากรายชื่อ${t.title}? (บันทึกไว้ใน Log ระบบ · บัญชีผู้ใช้ที่ผูกไว้ยังอยู่)`)) return;
+  /** One row or the ticked rows; teachers also leave the timetable data (their periods stay, without that teacher). */
+  const remove = (list: Row[]) => {
+    if (list.length === 0) return;
+    const who = list.length === 1 ? `${list[0]!.code} ${list[0]!.name}` : `${t.title}ที่เลือก ${list.length.toLocaleString('th-TH')} คน`;
+    const effect =
+      kind === 'teacher'
+        ? 'ครูจะถูกลบออกจากรายวิชาที่สอน ครูที่ปรึกษา และสิทธิ์สอน (teach) · คาบในตารางยังอยู่แต่ไม่มีครูสอน ต้องเลือกครูใหม่หรือจัดตารางใหม่'
+        : 'บัญชีผู้ใช้ที่ผูกไว้ยังอยู่';
+    if (!window.confirm(`ลบ ${who} ออกจากรายชื่อ${t.title}?\n\n${effect}\nบันทึกไว้ใน Log ระบบ · กู้คืนได้จากไฟล์สำรองข้อมูล`)) return;
     void run(async () => {
-      await api.deleteDirectoryPerson(r.code);
-      return `ลบ ${r.code} ${r.name} แล้ว`;
+      const r = await api.deletePeople(kind, list.map((x) => x.code));
+      setSel(new Set());
+      return `ลบ ${list.length === 1 ? who : `${r.deleted.toLocaleString('th-TH')} คน`} แล้ว${r.periods ? ` · มี ${r.periods} คาบในตารางที่ไม่มีครูสอนแล้ว` : ''}`;
     });
   };
   const importCsv = (csv: string, what: string) =>
@@ -280,6 +291,16 @@ function PeoplePanel({ kind }: { kind: Kind }) {
                 }}
               />
             </label>
+            {chosen.length > 0 && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => remove(chosen)}
+                className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+              >
+                <Trash2 className="h-4 w-4" /> ลบที่เลือก ({chosen.length.toLocaleString('th-TH')})
+              </button>
+            )}
           </>
         )}
       </div>
@@ -287,6 +308,15 @@ function PeoplePanel({ kind }: { kind: Kind }) {
         <table className="w-full text-sm">
           <thead className="bg-indigo-900 text-left text-white">
             <tr>
+              <th className="w-8 px-3 py-2">
+                <input
+                  type="checkbox"
+                  aria-label={`เลือก${t.title}ทั้งหมดที่แสดง`}
+                  checked={shown.length > 0 && shown.every((r) => sel.has(r.code))}
+                  onChange={(e) => setSel(e.target.checked ? new Set([...sel, ...shown.map((r) => r.code)]) : new Set([...sel].filter((c) => !shown.some((r) => r.code === c))))}
+                  className="h-4 w-4 accent-rose-600"
+                />
+              </th>
               {['รหัส', 'ชื่อ-นามสกุล', t.third, 'โทรศัพท์', t.start, 'ผู้ติดต่อฉุกเฉิน', ''].map((h) => (
                 <th key={h} className="px-3 py-2 font-semibold">
                   {h}
@@ -298,7 +328,21 @@ function PeoplePanel({ kind }: { kind: Kind }) {
             {shown.slice(0, 300).map((r) => {
               const p = priv[r.code];
               return (
-                <tr key={r.code} className="border-t border-slate-100 transition-colors hover:bg-indigo-50/40">
+                <tr key={r.code} className={`border-t border-slate-100 transition-colors hover:bg-indigo-50/40 ${sel.has(r.code) ? 'bg-rose-50/60' : ''}`}>
+                  <td className="px-3 py-2">
+                    <input
+                      type="checkbox"
+                      aria-label={`เลือก ${r.code}`}
+                      checked={sel.has(r.code)}
+                      onChange={(e) => {
+                        const next = new Set(sel);
+                        if (e.target.checked) next.add(r.code);
+                        else next.delete(r.code);
+                        setSel(next);
+                      }}
+                      className="h-4 w-4 accent-rose-600"
+                    />
+                  </td>
                   <td className="px-3 py-2 font-mono text-xs text-slate-500">{r.code}</td>
                   <td className="px-3 py-2 font-medium text-slate-900">{r.name}</td>
                   <td className="px-3 py-2 text-slate-600">
@@ -314,11 +358,9 @@ function PeoplePanel({ kind }: { kind: Kind }) {
                       <button type="button" onClick={() => open(r)} className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium hover:bg-slate-50">
                         <Pencil className="h-3.5 w-3.5" /> แก้ไข
                       </button>
-                      {kind !== 'teacher' && (
-                        <button type="button" disabled={busy} onClick={() => remove(r)} title="ลบออกจากรายชื่อ" className="inline-flex items-center rounded-md border border-rose-200 px-2 py-1 text-xs text-rose-700 hover:bg-rose-50 disabled:opacity-50">
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      )}
+                      <button type="button" disabled={busy} onClick={() => remove([r])} title="ลบออกจากรายชื่อ" aria-label={`ลบ ${r.code}`} className="inline-flex items-center gap-1 rounded-md border border-rose-200 px-2 py-1 text-xs text-rose-700 hover:bg-rose-50 disabled:opacity-50">
+                        <Trash2 className="h-3.5 w-3.5" /> ลบ
+                      </button>
                     </span>
                   </td>
                 </tr>
@@ -326,7 +368,7 @@ function PeoplePanel({ kind }: { kind: Kind }) {
             })}
             {shown.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-3 py-8 text-center text-slate-500">
+                <td colSpan={8} className="px-3 py-8 text-center text-slate-500">
                   ยังไม่มีข้อมูล{t.title} — เพิ่มทีละคน หรือนำเข้าไฟล์ Excel / CSV
                 </td>
               </tr>
@@ -516,6 +558,10 @@ const LOG_TH: Record<string, string> = {
   create_account: 'สร้างบัญชี',
   people_sync_import: 'ปรับรายชื่อนักเรียน/ฝ่ายวิชาการ/บัญชีตามข้อมูลที่นำเข้า',
   delete_person: 'ลบข้อมูลนักเรียน/ฝ่ายวิชาการ',
+  delete_teacher: 'ลบข้อมูลครู',
+  backup: 'สำรองข้อมูล (ดาวน์โหลด)',
+  backup_auto: 'สำรองข้อมูลอัตโนมัติ',
+  backup_now: 'สำรองข้อมูลเก็บในระบบ',
   reset_password: 'ตั้งรหัสผ่านใหม่',
   change_own_password: 'เปลี่ยนรหัสผ่านตนเอง',
   add_subject: 'เพิ่มรายวิชา',
@@ -549,6 +595,8 @@ const ROUTE_TH: Array<[RegExp, string]> = [
   [/^POST \/subjects/, 'เพิ่มรายวิชา'],
   [/^POST \/versions\/:id\/publish/, 'เผยแพร่ตาราง'],
   [/^DELETE \/admin\/directory/, 'ลบข้อมูลนักเรียน/ฝ่ายวิชาการ'],
+  [/^POST \/admin\/people\/delete/, 'ลบข้อมูลครู/นักเรียน/ฝ่ายวิชาการ'],
+  [/^POST \/backups/, 'สำรองข้อมูล'],
   [/^(PUT|POST) \/admin\/directory/, 'แก้ไขข้อมูลนักเรียน/ฝ่ายวิชาการ'],
   [/^PUT \/admin\/people/, 'แก้ไขข้อมูลครู'],
   [/^POST \/admin\/accounts/, 'จัดการบัญชีผู้ใช้'],

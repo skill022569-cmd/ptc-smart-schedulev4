@@ -7,8 +7,8 @@ import { changeOwnPassword, createAccount, isRealAdmin, listAccounts, setAccount
 import { invalidateWorkspaceCache, loadContextFromDb } from '../services/schedule-loader.service';
 import { listPrivateData, PrivateDataSchema, savePrivateData } from '../services/staff-private.service';
 import { addSubject, NewSubjectSchema } from '../services/subjects.service';
-import { parseTeacherCsv, TeacherInput, upsertTeachers } from '../services/teachers.service';
-import { deletePerson, DirectoryInput, findPerson, importDirectory, linkAccount, listDirectory, listLinks, upsertPerson } from '../services/people.service';
+import { deleteTeachers, parseTeacherCsv, TeacherInput, upsertTeachers } from '../services/teachers.service';
+import { deletePeople, deletePerson, DirectoryInput, findPerson, importDirectory, linkAccount, listDirectory, listLinks, upsertPerson } from '../services/people.service';
 import { currentConsent, exportMyData, giveConsent, logPdpa, maskPhone, pdpaOverview, POLICY_VERSION, withdrawConsent } from '../services/pdpa.service';
 
 const ROLES = ['admin', 'scheduler', 'teacher', 'student'] as const;
@@ -194,6 +194,20 @@ export function registerAdminRoutes(router: Router, strParam: (v: string | strin
     try {
       await deletePerson(strParam(req.params.code), req.user!.accountId);
       res.json({ ok: true });
+    } catch (e) {
+      fail(res, e);
+    }
+  });
+
+  // Several at once: teachers (staff table) or students / ฝ่ายวิชาการ (people directory).
+  router.post('/admin/people/delete', async (req: Request, res: Response) => {
+    if (!(await adminOnly(req, res))) return;
+    const parsed = z.object({ kind: z.enum(['teacher', 'student', 'academic']), codes: z.array(z.string().max(20)).min(1).max(5000) }).safeParse(req.body);
+    if (!parsed.success) return void fail(res, new Error('ข้อมูลไม่ถูกต้อง'));
+    try {
+      const { kind, codes } = parsed.data;
+      if (kind === 'teacher') return void res.json(await deleteTeachers(codes, req.user!.accountId));
+      res.json({ ...(await deletePeople(kind, codes, req.user!.accountId)), periods: 0 });
     } catch (e) {
       fail(res, e);
     }

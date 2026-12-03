@@ -283,6 +283,20 @@ async function peopleMutate<T>(url: string, init: RequestInit): Promise<T> {
 
 const PREFETCHED_CHUNKS = new Set<string>();
 
+/** A stored backup: one auto round (1 = from 05:00, 2 = from 22:00) or one made by hand, each as .xlsx and CSV .zip. */
+export interface BackupEntry {
+  slot: string;
+  kind: 'auto' | 'manual';
+  round: number | null;
+  createdAt: string;
+  files: Array<{ id: string; format: 'xlsx' | 'zip'; fileName: string; size: number }>;
+}
+export interface BackupList {
+  backups: BackupEntry[];
+  schedule: { roundHours: number[]; keepAuto: number; keepManual: number };
+  autoError: string | null;
+}
+
 /** Admin-only views (staff personal data and login accounts). */
 export interface PrivateData {
   phone: string;
@@ -413,6 +427,9 @@ export const api = {
   saveDirectoryPerson: (code: string, body: Omit<DirectoryPerson, 'code'> & { private: PrivateData }) =>
     peopleMutate<{ ok: true }>(`/api/admin/directory/${encodeURIComponent(code)}`, { method: 'PUT', body: JSON.stringify(body) }),
   deleteDirectoryPerson: (code: string) => peopleMutate<{ ok: true }>(`/api/admin/directory/${encodeURIComponent(code)}`, { method: 'DELETE' }),
+  /** Remove teachers (with their links in the timetable data) or students / ฝ่ายวิชาการ, one or many (admin only). */
+  deletePeople: (kind: 'teacher' | 'student' | 'academic', codes: string[]) =>
+    peopleMutate<{ deleted: number; periods: number }>('/api/admin/people/delete', { method: 'POST', body: JSON.stringify({ kind, codes }) }),
   /** One people sheet of an .xlsx (base64) as CSV text, for the staff-list page import. */
   excelSheetCsv: (data: string, kind: 'teacher' | 'student' | 'academic') =>
     mutateRequest<{ csv: string; sheet: string }>('/api/import/excel/sheet', { method: 'POST', body: JSON.stringify({ data, kind }) }, true),
@@ -534,6 +551,10 @@ export const api = {
   importCurrent: () => rawRequest<{ files: Record<string, string>; people: { student: string; academic: string } }>('/api/import/current'),
   /** Everything (7 files, people lists, timetable) as one .xlsx or a .zip of CSV files. */
   backup: (format: 'xlsx' | 'zip') => downloadFile(`/api/import/backup?format=${format}`, format === 'zip' ? 'ptc-backup-csv.zip' : 'ptc-backup.xlsx'),
+  /** Backups kept in the system (auto rounds twice a day + made by hand); listing also makes a missed round. */
+  listBackups: () => rawRequest<BackupList>('/api/backups'),
+  backupNow: () => mutateRequest<{ ok: true; slot: string }>('/api/backups/now', { method: 'POST', body: '{}' }, true),
+  downloadBackupFile: (id: string, name: string) => downloadFile(`/api/backups/files/${encodeURIComponent(id)}`, name),
   /** An .xlsx (base64) → the 7 files as CSV text. */
   importExcel: (data: string) =>
     mutateRequest<{ files: Record<string, string>; people?: { student?: string; academic?: string }; ignored: string[] }>('/api/import/excel/import', { method: 'POST', body: JSON.stringify({ data }) }, true),

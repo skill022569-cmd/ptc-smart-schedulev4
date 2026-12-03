@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, GraduationCap, Search, UserRound, Users } from 'lucide-react';
+import { ArrowRight, GraduationCap, Search, Trash2, UserRound, Users } from 'lucide-react';
 import type { AccountRole } from '@ptc/shared';
 import { StaffProfilePanel } from '../components/StaffProfilePanel';
 import { PageSkeleton } from '../components/PageSkeleton';
@@ -30,7 +30,27 @@ export function StaffPage({
   const [q, setQ] = useState('');
   const [dept, setDept] = useState('');
   const canManage = role === 'admin' || role === 'scheduler';
+  const canDelete = role === 'admin';
   const [tab, setTab] = useState<'staff' | 'students'>('staff');
+  const [msg, setMsg] = useState('');
+  const [deleting, setDeleting] = useState('');
+  /** Admin removes one person from the staff list (also from the offerings / advisor posts they hold). */
+  const removeStaff = async (s: { employeeCode: string; fullName: string; load: number }) => {
+    const extra = s.load > 0 ? `\n\nสอนอยู่ ${s.load} คาบ: คาบเหล่านี้ยังอยู่ในตารางแต่จะไม่มีครูสอน ต้องเลือกครูใหม่หรือจัดตารางใหม่` : '';
+    if (!window.confirm(`ลบ ${s.fullName} (${s.employeeCode}) ออกจากรายชื่อบุคลากร?${extra}\nบันทึกไว้ใน Log ระบบ · กู้คืนได้จากไฟล์สำรองข้อมูล`)) return;
+    setDeleting(s.employeeCode);
+    setErr('');
+    setMsg('');
+    try {
+      const r = await api.deletePeople('teacher', [s.employeeCode]);
+      setMsg(`ลบ ${s.fullName} แล้ว${r.periods ? ` · มี ${r.periods} คาบในตารางที่ไม่มีครูสอนแล้ว` : ''}`);
+      await reload(true);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setDeleting('');
+    }
+  };
 
   const reload = (force = false) => api.scheduleLatest(profile, force).then(setData, (e) => setErr(e instanceof Error ? e.message : 'โหลดข้อมูลไม่สำเร็จ'));
   useEffect(() => {
@@ -119,8 +139,12 @@ export function StaffPage({
         </div>
       )}
 
+      {(msg || err) && (
+        <p className={`anim-alert rounded-lg px-3 py-2 text-sm ${err ? 'border border-rose-200 bg-rose-50 text-rose-700' : 'border border-emerald-200 bg-emerald-50 text-emerald-800'}`}>{err || `✓ ${msg}`}</p>
+      )}
+
       {tab === 'students' && canManage ? (
-        <StudentDirectory groups={data.context.studentGroups} />
+        <StudentDirectory groups={data.context.studentGroups} canDelete={canDelete} />
       ) : (
       <>
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -213,6 +237,18 @@ export function StaffPage({
                 >
                   <UserRound className="h-3.5 w-3.5" /> ดูข้อมูลส่วนตัว
                 </button>
+                {canDelete && (
+                  <button
+                    type="button"
+                    disabled={deleting === s.employeeCode}
+                    onClick={() => void removeStaff(s)}
+                    aria-label={`ลบ ${s.fullName}`}
+                    title="ลบออกจากรายชื่อบุคลากร"
+                    className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> {deleting === s.employeeCode ? 'กำลังลบ…' : 'ลบ'}
+                  </button>
+                )}
                 {onOpenTimetable && (
                   <button type="button" onClick={() => onOpenTimetable('teacher', s.id)} className="inline-flex items-center gap-1 text-sm font-semibold text-indigo-700 underline-offset-4 hover:underline">
                     ดูตารางสอน <ArrowRight className="h-3.5 w-3.5" />
@@ -330,11 +366,29 @@ function GroupAdvisors({ data, canManage, onSaved }: { data: ScheduleWorkspacePa
 }
 
 /** Students from the people directory (loaded with the workbook's นักเรียน sheet), by group. */
-function StudentDirectory({ groups }: { groups: ScheduleWorkspacePayload['context']['studentGroups'] }) {
+function StudentDirectory({ groups, canDelete }: { groups: ScheduleWorkspacePayload['context']['studentGroups']; canDelete: boolean }) {
   const [people, setPeople] = useState<Array<{ code: string; fullName: string; groupCode: string | null }> | null>(null);
   const [err, setErr] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState('');
   const [group, setGroup] = useState('');
   const [q, setQ] = useState('');
+  /** One student, or every student of a group card at once (admin only). */
+  const remove = async (list: Array<{ code: string; fullName: string }>, label: string) => {
+    if (!window.confirm(`ลบ${label}ออกจากรายชื่อนักเรียน?\nบัญชีผู้ใช้ที่ผูกไว้ยังอยู่ · บันทึกไว้ใน Log ระบบ`)) return;
+    setBusy(label);
+    setErr('');
+    setMsg('');
+    try {
+      const r = await api.deletePeople('student', list.map((p) => p.code));
+      setMsg(`ลบนักเรียน ${r.deleted.toLocaleString('th-TH')} คนแล้ว`);
+    } catch (e) {
+      setMsg('');
+      window.alert(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy('');
+    }
+  };
   useEffect(() => {
     const load = () => api.directoryList('student').then((r) => setPeople(r.people), (e) => setErr(e instanceof Error ? e.message : String(e)));
     void load();
@@ -367,6 +421,7 @@ function StudentDirectory({ groups }: { groups: ScheduleWorkspacePayload['contex
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="ค้นหารหัสหรือชื่อนักเรียน" aria-label="ค้นหานักเรียน" className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm" />
         </label>
       </div>
+      {msg && <p className="anim-alert rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">✓ {msg}</p>}
       {people.length === 0 && (
         <p className="rounded-xl border border-slate-200 bg-white px-4 py-8 text-center text-slate-500">
           ยังไม่มีรายชื่อนักเรียน — นำเข้าไฟล์ Excel ที่มีชีต "นักเรียน (student)" ในหน้านำเข้าข้อมูล
@@ -379,8 +434,19 @@ function StudentDirectory({ groups }: { groups: ScheduleWorkspacePayload['contex
             <section key={code} className="rounded-xl border border-slate-200 bg-white">
               <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5">
                 <h2 className="font-bold text-slate-900">{code}</h2>
-                <span className="text-xs text-slate-500">
+                <span className="flex items-center gap-2 text-xs text-slate-500">
                   {list.length} คน{code === NO_GROUP ? ' · กลุ่มเรียนเดิมไม่มีในข้อมูลที่นำเข้าล่าสุด' : ` · ครูที่ปรึกษา ${advisorOf.get(code) ? 'มีแล้ว' : 'ยังไม่กำหนด'}`}
+                  {canDelete && (
+                    <button
+                      type="button"
+                      disabled={!!busy}
+                      onClick={() => void remove(list, `นักเรียนที่แสดงในกลุ่ม ${code} ทั้ง ${list.length} คน`)}
+                      title="ลบนักเรียนที่แสดงในกลุ่มนี้ทั้งหมด"
+                      className="inline-flex items-center gap-1 rounded-md border border-rose-200 px-2 py-0.5 font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3 w-3" /> ลบทั้งกลุ่ม
+                    </button>
+                  )}
                 </span>
               </div>
               <ol className="max-h-72 divide-y divide-slate-100 overflow-y-auto text-sm">
@@ -388,7 +454,19 @@ function StudentDirectory({ groups }: { groups: ScheduleWorkspacePayload['contex
                   <li key={p.code} className="flex items-center gap-3 px-4 py-1.5">
                     <span className="w-6 text-right text-xs text-slate-400">{i + 1}</span>
                     <span className="font-mono text-xs text-slate-500">{p.code}</span>
-                    <span className="text-slate-800">{p.fullName}</span>
+                    <span className="flex-1 text-slate-800">{p.fullName}</span>
+                    {canDelete && (
+                      <button
+                        type="button"
+                        disabled={!!busy}
+                        onClick={() => void remove([p], `${p.code} ${p.fullName}`)}
+                        aria-label={`ลบ ${p.code}`}
+                        title="ลบออกจากรายชื่อ"
+                        className="rounded p-1 text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </li>
                 ))}
               </ol>

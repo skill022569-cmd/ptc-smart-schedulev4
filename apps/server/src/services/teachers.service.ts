@@ -4,10 +4,21 @@
  * An existing code is updated in place, so its timetable and account links stay attached.
  */
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
-import { db } from '../db/client';
-import { departments, staff } from '../db/schema';
+import { db, pool } from '../db/client';
+import {
+  accounts,
+  auditLogs,
+  departments,
+  offeringTeachers,
+  scheduleItems,
+  scheduleItemTeachers,
+  slotOccupancy,
+  staff,
+  studentGroups,
+  teacherSubjectEligibility,
+} from '../db/schema';
 import { parseSlotList } from './import';
 import { csvTable } from './people.service';
 import { invalidateWorkspaceCache } from './schedule-loader.service';
@@ -63,6 +74,58 @@ export async function upsertTeachers(rows: TeacherRow[]): Promise<{ added: numbe
   });
   invalidateWorkspaceCache();
   return { added, updated: prepared.length - added };
+}
+
+/**
+ * Admin removes teachers (by employee code) from the college data. Their links go with them: the offerings and
+ * timetable periods they teach lose that teacher (the periods stay, to be given a new teacher or re-scheduled),
+ * teach.csv eligibility rows, advisor posts, occupancy rows, private data and profile. Linked accounts stay but
+ * point at no staff row. Each removed row is kept in audit_logs.
+ */
+export async function deleteTeachers(codes: string[], actorId: string): Promise<{ deleted: number; periods: number }> {
+  const wanted = [...new Set(codes.map((c) => c.trim()).filter(Boolean))];
+  if (wanted.length === 0) throw new Error('ไม่ได้เลือกครู');
+  const rows = await db.select().from(staff).where(inArray(staff.employeeCode, wanted));
+  if (rows.length === 0) throw new Error('ไม่พบรหัสครูนี้');
+  const ids = rows.map((r) => r.id);
+  let periods = 0;
+  await db.transaction(async (tx) => {
+    const items = await tx
+      .select({ id: scheduleItemTeachers.itemId, duration: scheduleItems.duration, status: scheduleItems.status })
+      .from(scheduleItemTeachers)
+      .innerJoin(scheduleItems, eq(scheduleItems.id, scheduleItemTeachers.itemId))
+      .where(inArray(scheduleItemTeachers.staffId, ids));
+    periods = items.filter((i) => i.status === 'scheduled').reduce((n, i) => n + i.duration, 0);
+    await tx.delete(scheduleItemTeachers).where(inArray(scheduleItemTeachers.staffId, ids));
+    await tx.delete(slotOccupancy).where(and(eq(slotOccupancy.resourceType, 'teacher'), inArray(slotOccupancy.resourceId, ids)));
+    await tx.delete(offeringTeachers).where(inArray(offeringTeachers.staffId, ids));
+    await tx.delete(teacherSubjectEligibility).where(inArray(teacherSubjectEligibility.staffId, ids));
+    await tx.update(studentGroups).set({ advisorStaffId: null }).where(inArray(studentGroups.advisorStaffId, ids));
+    await tx.update(accounts).set({ staffId: null }).where(inArray(accounts.staffId, ids));
+    await tx.delete(staff).where(inArray(staff.id, ids));
+    await tx.insert(auditLogs).values(
+      rows.map((r) => ({
+        id: randomUUID(),
+        accountId: actorId.slice(0, 36),
+        action: 'delete_teacher',
+        entity: 'staff',
+        entityId: r.employeeCode.slice(0, 36),
+        beforeData: { code: r.employeeCode, fullName: r.fullName, position: r.position },
+        afterData: null,
+      })) as never,
+    );
+  });
+  const found = rows.map((r) => r.employeeCode);
+  // Private data and profile tables are created on first use; a missing table means there is nothing to remove.
+  for (const table of ['staff_private', 'staff_profiles']) {
+    try {
+      await pool.query(`DELETE FROM ${table} WHERE employee_code IN (?)`, [found]);
+    } catch (e) {
+      if ((e as { errno?: number }).errno !== 1146) throw e;
+    }
+  }
+  invalidateWorkspaceCache();
+  return { deleted: rows.length, periods };
 }
 
 export function parseTeacherCsv(csv: string): TeacherRow[] {
