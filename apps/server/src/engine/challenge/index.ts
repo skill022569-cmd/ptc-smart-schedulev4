@@ -1,6 +1,7 @@
 import {
   evaluateSchedule,
   isHomeroomSubject,
+  singlePracticeSplit,
   renderMessageTh,
   type ChallengeRule,
   type ConstraintCode,
@@ -11,6 +12,8 @@ import {
   type ScheduleItem,
   type SlotRef,
 } from '@ptc/shared';
+
+export { builtinSchedulingRules } from './builtin';
 
 export interface ChallengeImpactReport {
   modifiedCtx: ScheduleEvaluationContext;
@@ -154,6 +157,58 @@ function combineSameSubject(
     next.items = next.items.filter((i) => !droppedItems.has(i.id));
     next.itemTeachers = next.itemTeachers.filter((it) => !droppedItems.has(it.itemId));
   }
+}
+
+/**
+ * Teachers who must teach more periods than they have free slots: their load counts every offering they are the
+ * only possible teacher of (assigned, else teach.csv eligibility); free slots are the open teaching slots minus
+ * the common lunch period and their unavailable slots.
+ */
+export function overloadedTeachers(ctx: ScheduleEvaluationContext): Array<{ staffId: string; code: string; load: number; free: number }> {
+  const periods = [...new Set(ctx.timeSlots.map((s) => s.period))];
+  const days = [...new Set(ctx.timeSlots.flatMap((s) => s.openDays ?? []))];
+  const lunches = new Set(ctx.studentGroups.map((g) => g.lunchPeriod).filter((p): p is number => p != null));
+  const commonLunch = lunches.size === 1 && ctx.studentGroups.length > 0 ? [...lunches][0]! : null;
+  const teachersOf = new Map<string, Set<string>>();
+  for (const ot of ctx.offeringTeachers) {
+    if (ot.role === 'co' || ot.subgroupCode) continue;
+    teachersOf.set(ot.offeringId, (teachersOf.get(ot.offeringId) ?? new Set()).add(ot.staffId));
+  }
+  const groupsOf = new Map<string, string[]>();
+  for (const og of ctx.offeringGroups) groupsOf.set(og.offeringId, [...(groupsOf.get(og.offeringId) ?? []), og.groupId]);
+  const load = new Map<string, number>();
+  for (const o of ctx.offerings) {
+    if (o.termId !== ctx.term.id || o.offeringType === 'split' || o.offeringType === 'elective_section') continue;
+    let teachers = teachersOf.get(o.id);
+    if (!teachers?.size) {
+      const gs = groupsOf.get(o.id) ?? [];
+      teachers = new Set(
+        ctx.eligibilities.filter((e) => e.subjectId === o.subjectId && (e.groupId == null || gs.includes(e.groupId))).map((e) => e.staffId),
+      );
+    }
+    if (teachers.size !== 1) continue;
+    const [t] = [...teachers];
+    load.set(t!, (load.get(t!) ?? 0) + o.periodsPerWeek);
+  }
+  const out: Array<{ staffId: string; code: string; load: number; free: number }> = [];
+  for (const st of ctx.staff) {
+    const l = load.get(st.id) ?? 0;
+    if (l === 0) continue;
+    const blocked = new Set((st.unavailableSlots ?? []).map((s) => `${s.day}:${s.period}`));
+    const allowed = st.availableSlots?.length ? new Set(st.availableSlots.map((s) => `${s.day}:${s.period}`)) : null;
+    let free = 0;
+    for (const d of days) {
+      if (st.dayOff === d) continue;
+      for (const p of periods) {
+        if (p === commonLunch) continue;
+        const k = `${d}:${p}`;
+        if (blocked.has(k) || (allowed && !allowed.has(k))) continue;
+        free++;
+      }
+    }
+    if (l > free) out.push({ staffId: st.id, code: st.employeeCode, load: l, free });
+  }
+  return out;
 }
 
 /**
@@ -394,19 +449,43 @@ export function applyChallengeRules(
       }
       case 'practice_daily_max': {
         const days = asNumberArray(params.days);
-        const maxSubjects = Number(params.max_subjects ?? params.maxSubjects ?? 1);
+        const byPeriods = params.max_periods != null || params.maxPeriods != null;
+        const raw = Number(byPeriods ? (params.max_periods ?? params.maxPeriods) : (params.max_subjects ?? params.maxSubjects ?? 1));
+        const max = Number.isFinite(raw) && raw >= 0 ? raw : 1;
         setOverride('H24', {
           mode,
           params: {
             days,
-            maxSubjects: Number.isFinite(maxSubjects) && maxSubjects >= 0 ? maxSubjects : 1,
+            unit: byPeriods ? 'periods' : 'subjects',
+            ...(byPeriods ? { maxPeriods: max } : { maxSubjects: max }),
             excludeActivities: params.include_activities !== true,
           },
         });
+        // Theory + practice subjects get one block of all theory + 1 practice period, so they can still
+        // be taught on a day that allows a single practice period.
+        if (params.single_practice_split === true) {
+          const subjectById = new Map(next.subjects.map((s) => [s.id, s]));
+          for (const o of next.offerings) {
+            const s = subjectById.get(o.subjectId);
+            if (!s || s.mustBeConsecutive || o.offeringType === 'split' || o.offeringType === 'elective_section') continue;
+            const theory = s.theoryHours ?? 0;
+            const practice = s.practiceHours ?? 0;
+            if (theory + practice !== o.periodsPerWeek) continue;
+            const current = o.splitPattern?.length ? o.splitPattern : [o.periodsPerWeek];
+            const nextSplit = singlePracticeSplit(theory, practice, current);
+            if (nextSplit.join(',') !== current.join(',')) o.splitPattern = nextSplit;
+          }
+        }
         break;
       }
       case 'combine_same_subject': {
         combineSameSubject(next, target, params);
+        break;
+      }
+      case 'combine_overloaded': {
+        // Only teachers who cannot fit their own load: their same-subject classes study together (one room).
+        const over = overloadedTeachers(next);
+        if (over.length > 0) combineSameSubject(next, { staff_ids: over.map((o) => o.staffId) }, params);
         break;
       }
       case 'team_teaching': {

@@ -3,7 +3,7 @@
  * `commitDataset7ToDb` and the end-to-end test.
  */
 import { splitPatternFor, stableId } from '../../db/scenario-builder';
-import { HOMEROOM_SUBJECT_CODE, HOMEROOM_SUBJECT_NAME, SCHOOL_LUNCH_PERIOD, isHomeroomSubject, isScoutSubject, roomTypeLabelTh } from '@ptc/shared';
+import { SCHOOL_LUNCH_PERIOD, roomTypeLabelTh } from '@ptc/shared';
 import { DEFAULT_MAX_WEEKLY_PERIODS } from './validator';
 import type {
   CourseOffering,
@@ -180,8 +180,8 @@ export function buildDataset7Tables(bundle: Dataset7Bundle, scope: string) {
   bundle.registers.forEach((reg, idx) => {
     const subj = subjByCode.get(reg.subjectCode);
     if (!subj) return;
-    // School rule: scouts are for year-1 groups only (other years have homeroom only).
-    const groupCodes = isScoutSubject(subj) ? reg.groupCodes.filter((gc) => groupRows.find((g) => g.groupCode === gc)?.yearNo === 1) : reg.groupCodes;
+    // Every group of the register row studies it, exactly as in register.csv.
+    const groupCodes = reg.groupCodes;
     if (groupCodes.length === 0) return;
     const ppw = reg.periodsPerWeek ?? Math.max(1, (subj.theoryHours ?? 0) + (subj.practiceHours ?? 0));
     const offId = stableId(scope, 'off', reg.offeringCode ?? `${reg.subjectCode}:${idx}`);
@@ -222,53 +222,7 @@ export function buildDataset7Tables(bundle: Dataset7Bundle, scope: string) {
     });
   }
 
-  // Every group with an advisor (ครูที่ปรึกษา) gets a weekly homeroom taught by that advisor,
-  // unless register.csv already opens one for it.
-  const groupsWithHomeroom = new Set(
-    offeringRows
-      .filter((o) => isHomeroomSubject(subjectRows.find((s) => s.id === o.subjectId)))
-      .flatMap((o) => ogRows.filter((og) => og.offeringId === o.id).map((og) => og.groupId)),
-  );
-  let homeroomSubject = subjectRows.find((s) => isHomeroomSubject(s));
-  for (const g of groupRows) {
-    if (!g.advisorStaffId || groupsWithHomeroom.has(g.id)) continue;
-    if (!homeroomSubject) {
-      homeroomSubject = {
-        id: stableId(scope, 'subj', HOMEROOM_SUBJECT_CODE),
-        subjectCode: HOMEROOM_SUBJECT_CODE,
-        curriculumYear: 2567,
-        subjectName: HOMEROOM_SUBJECT_NAME,
-        theoryHours: 0,
-        practiceHours: 1,
-        credits: 0,
-        category: 'activity',
-        requiredRoomTypeId: null,
-        defaultSplit: [1],
-        mustBeConsecutive: false,
-        timePreference: 'any',
-      };
-      subjectRows.push(homeroomSubject);
-    }
-    const offId = stableId(scope, 'off', HOMEROOM_SUBJECT_CODE, g.groupCode);
-    offeringRows.push({
-      id: offId,
-      termId: termRow.id,
-      subjectId: homeroomSubject.id,
-      offeringType: 'activity',
-      periodsPerWeek: 1,
-      splitPattern: [1],
-      roomTypeId: null,
-      sectionNo: null,
-      maxStudents: g.studentCount,
-    });
-    ogRows.push({ offeringId: offId, groupId: g.id });
-    otRows.push({ offeringId: offId, staffId: g.advisorStaffId, subgroupCode: null, role: 'main' });
-    const k = `${g.advisorStaffId}|${homeroomSubject.id}`;
-    if (!eligSet.has(k)) {
-      eligSet.add(k);
-      eligRows.push({ staffId: g.advisorStaffId, subjectId: homeroomSubject.id, groupId: null });
-    }
-  }
+  // The timetable holds only what the files hold: no homeroom or other subject is added here.
 
   const timeslotIds: TimeslotIdMap = {};
   for (const ts of bundle.timeslots) if (ts.slotId) timeslotIds[`${ts.day}-${ts.period}`] = ts.slotId;

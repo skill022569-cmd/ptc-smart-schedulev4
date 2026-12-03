@@ -104,6 +104,7 @@ export const MESSAGE_TEMPLATES_TH: Readonly<Record<string, string>> = {
   'H23.wrong_teacher': 'คาบโฮมรูมของกลุ่ม {group} ({slot}) ต้องสอนโดยครูที่ปรึกษา {advisor} แต่ผู้สอนคือ {teachers}',
   'H23.pass': 'ครูที่ปรึกษาเป็นผู้สอนคาบโฮมรูม',
   'H24.violation': 'กลุ่ม {group} มีวิชาปฏิบัติวัน{day} {count} วิชา ({subjects}) เกินที่กำหนด {max} วิชาต่อวัน',
+  'H24.periods': 'กลุ่ม {group} มีคาบปฏิบัติวัน{day} {count} คาบ ({subjects}) เกินที่กำหนด {max} คาบต่อวัน',
   'H24.pass': 'จำนวนวิชาปฏิบัติต่อวันของกลุ่มเรียนอยู่ในเกณฑ์',
   // ---- Soft ---------------------------------------------------------------
   'S01.violation': 'กลุ่ม {group} มีคาบว่างระหว่างวัน{day} {gaps} คาบ (คาบ {periods})',

@@ -76,6 +76,8 @@ export function WeeklyPage({
   /** The class just deleted for this week, so it can be put back with one click (ยกเลิกการลบ). */
   const [undoRemove, setUndoRemove] = useState<Occurrence | null>(null);
   const [err, setErr] = useState('');
+  /** ตารางหลัก = the published timetable the college locked (every week); ตารางพิเศษ = this week with its changes and activities. */
+  const [tab, setTab] = useState<'master' | 'special'>('special');
 
   const loadWeekly = async () => {
     try {
@@ -144,6 +146,14 @@ export function WeeklyPage({
   const kindOf = (o: Occurrence) => learningKindOf(subjectOf(o), maps.off.get(o.item.offeringId), o.item.segmentIndex);
   const teachers = (o: Occurrence) => o.teacherIds.map((t) => maps.staff.get(t)?.fullName ?? '').join(', ');
   const groupsText = (o: Occurrence) => groupsOf(o).map((g) => maps.group.get(g)?.groupCode ?? '').join(', ');
+  /** Combined class (several groups in one room): "เรียนรวมกับ G03" in a group's view, "เรียนรวม G02 + G03" elsewhere. */
+  const combinedText = (o: Occurrence) => combinedOf(o.item.offeringId);
+  const combinedOf = (offeringId: string) => {
+    const gs = maps.gByOff.get(offeringId) ?? [];
+    if (gs.length < 2) return '';
+    const code = (g: string) => maps.group.get(g)?.groupCode ?? '';
+    return view === 'group' ? `เรียนรวมกับ ${gs.filter((g) => g !== target).map(code).join(', ')}` : `เรียนรวม ${gs.map(code).join(' + ')}`;
+  };
   const roomLabel = (roomId: string | null) => {
     const r = roomId ? maps.room.get(roomId) : undefined;
     return !r ? 'ไม่ระบุห้อง' : r.allowMultiGroup ? `${r.roomCode} (ใช้ร่วม/โดม)` : `ห้อง ${r.roomCode}`;
@@ -545,6 +555,77 @@ export function WeeklyPage({
   const permanentMoves = masterPlan ? masterPlan.moves.filter((m) => m.ok || m.altRooms?.length) : [];
   const today = toIsoDate(new Date());
 
+  // ---- ตารางหลัก (master) vs ตารางพิเศษ (this week) ----
+  const masterTeachers = new Map<string, string[]>();
+  for (const t of ctx.itemTeachers) masterTeachers.set(t.itemId, [...(masterTeachers.get(t.itemId) ?? []), t.staffId]);
+  const masterInView = (it: ScheduleItem) =>
+    view === 'group'
+      ? (maps.gByOff.get(it.offeringId) ?? []).includes(target)
+      : view === 'teacher'
+        ? (masterTeachers.get(it.id) ?? []).includes(target)
+        : it.roomId === target;
+  const masterItems = ctx.items.filter((i) => i.status !== 'unplaced_tray' && i.dayOfWeek && i.startPeriod && masterInView(i));
+  const masterDays = [1, 2, 3, 4, 5, ...[6, 7].filter((d) => masterItems.some((i) => i.dayOfWeek === d))];
+  const masterBlocksOf = (day: number) => {
+    const onDay = masterItems.filter((i) => i.dayOfWeek === day);
+    const ps = periods.map((t) => t.period);
+    const out: Array<{ period: number; span: number; items: ScheduleItem[] }> = [];
+    for (let k = 0; k < ps.length; ) {
+      const p = ps[k]!;
+      const want = Math.max(1, ...onDay.filter((i) => i.startPeriod === p).map((i) => i.duration));
+      let span = 1;
+      while (span < want && ps[k + span] === p + span && !onDay.some((i) => i.startPeriod === p + span)) span++;
+      out.push({ period: p, span, items: onDay.filter((i) => i.startPeriod! <= p && p < i.startPeriod! + i.duration) });
+      k += span;
+    }
+    return out;
+  };
+  /** The selected week's change of a master class, shown as a small tag on its master card. */
+  const weekOccOf = new Map(occs.filter((o) => inWeek(o.originalDate)).map((o) => [o.item.id, o]));
+  const weekTagOf = (it: ScheduleItem) => {
+    const o = weekOccOf.get(it.id);
+    if (!o?.exception) return '';
+    if (o.kind === 'removed') return 'สัปดาห์นี้ลบคาบ';
+    if (o.kind === 'away') return actOf(o) ? `สัปดาห์นี้ติดกิจกรรม ${actOf(o)!.name}` : 'สัปดาห์นี้งดสอน';
+    if (o.kind === 'moved' || o.kind === 'makeup') return `สัปดาห์นี้ย้ายไป ${slotText(o.date, o.period)}`;
+    if (o.exception.action === 'substitute') return 'สัปดาห์นี้มีครูสอนแทน';
+    if (o.roomId !== it.roomId) return `สัปดาห์นี้ย้ายไป ${roomLabel(o.roomId)}`;
+    return 'สัปดาห์นี้มีการปรับ';
+  };
+  /** Everything this week that differs from the master timetable, for the view's group / teacher / room. */
+  const codeName = (o: Occurrence) => `${subjectOf(o)?.subjectCode ?? ''} ${subjectOf(o)?.subjectName ?? ''}`.trim();
+  const roomNote = (o: Occurrence) => (o.roomId !== o.item.roomId ? ` · ${roomLabel(o.roomId)}` : '');
+  const changes = occs
+    .filter((o) => o.exception && inView(o) && (inWeek(o.originalDate) || inWeek(o.date)))
+    .map((o) => {
+      const from = slotText(o.originalDate, o.item.startPeriod);
+      const c =
+        o.kind === 'removed'
+          ? { tag: 'ลบคาบ', cls: 'bg-slate-200 text-slate-700', text: `${from} — ไม่มีเรียนเฉพาะสัปดาห์นี้` }
+          : o.kind === 'away'
+            ? actOf(o)
+              ? { tag: 'ติดกิจกรรม', cls: 'bg-violet-100 text-violet-800', text: `${from} — ติด "${actOf(o)!.name}" รอจัดลงคาบ` }
+              : { tag: 'งดสอน', cls: 'bg-rose-100 text-rose-700', text: `${from} — รอสอนชดเชย` }
+            : o.kind === 'moved'
+              ? { tag: 'ย้ายคาบ', cls: 'bg-sky-100 text-sky-800', text: `${from} → ${slotText(o.date, o.period)}${roomNote(o)}` }
+              : o.kind === 'makeup'
+                ? inWeek(o.date)
+                  ? { tag: 'สอนชดเชย', cls: 'bg-gold-100 text-gold-600', text: `ของ ${from} → ${slotText(o.date, o.period)}${roomNote(o)}` }
+                  : { tag: 'งดสอน', cls: 'bg-rose-100 text-rose-700', text: `${from} — ชดเชยแล้วใน ${slotText(o.date, o.period)}` }
+                : o.exception!.action === 'substitute'
+                  ? { tag: 'ครูสอนแทน', cls: 'bg-indigo-100 text-indigo-800', text: `${from} — ${teachers(o)}` }
+                  : { tag: 'เปลี่ยนห้อง', cls: 'bg-amber-100 text-amber-800', text: `${from} — ${roomLabel(o.item.roomId)} → ${roomLabel(o.roomId)}` };
+      return { id: o.id, sort: `${o.date ?? o.originalDate}-${String(o.period ?? o.item.startPeriod ?? 0).padStart(2, '0')}`, what: codeName(o), ...c };
+    })
+    .sort((a, b) => a.sort.localeCompare(b.sort));
+  const viewGroupIds = new Set(
+    view === 'group' ? [target] : view === 'teacher' ? masterItems.flatMap((i) => maps.gByOff.get(i.offeringId) ?? []) : [],
+  );
+  const weekActivities = activities
+    .filter((a) => inWeek(a.date) && (view === 'room' ? a.roomId === target : a.groupIds.some((g) => viewGroupIds.has(g))))
+    .sort((a, b) => `${a.date}-${a.startPeriod}`.localeCompare(`${b.date}-${b.startPeriod}`));
+  const changeCount = changes.length + weekActivities.length;
+
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
@@ -577,6 +658,46 @@ export function WeeklyPage({
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex rounded-xl border border-slate-200 bg-white p-1" role="tablist" aria-label="เลือกตาราง">
+          {(
+            [
+              ['master', 'ตารางหลัก'],
+              ['special', `ตารางพิเศษ · สัปดาห์ที่ ${weekNo}`],
+            ] as const
+          ).map(([t, label]) => (
+            <button
+              key={t}
+              type="button"
+              role="tab"
+              aria-selected={tab === t}
+              onClick={() => {
+                setTab(t);
+                setSelectedId(null);
+                setPlacingId(null);
+                setShowPermanent(false);
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold ${
+                tab === t ? (t === 'master' ? 'bg-indigo-800 text-white' : 'bg-violet-700 text-white') : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              {t === 'master' ? <Lock className="h-4 w-4" /> : <CalendarClock className="h-4 w-4" />}
+              {label}
+              {t === 'special' && changeCount > 0 && (
+                <span className={`rounded-full px-1.5 text-[11px] ${tab === t ? 'bg-white/25' : 'bg-violet-100 text-violet-800'}`}>{changeCount}</span>
+              )}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-slate-500">
+          {tab === 'master'
+            ? `ตารางที่วิทยาลัยล็อกไว้เป็นการเรียนการสอนหลัก ใช้ทุกสัปดาห์${data.version ? ` · ${data.version.name}` : ''}`
+            : changeCount > 0
+              ? `สัปดาห์นี้มีการปรับ ${changes.length} คาบ${weekActivities.length ? ` และกิจกรรมพิเศษ ${weekActivities.length} รายการ` : ''} — ดูรายการด้านล่างตาราง`
+              : 'สัปดาห์นี้เรียนตามตารางหลักทุกคาบ'}
+        </p>
+      </div>
+
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-2">
         <div className={`flex rounded-lg bg-slate-100 p-1 ${isStudent ? 'hidden' : ''}`}>
           {(
@@ -598,7 +719,7 @@ export function WeeklyPage({
             </option>
           ))}
         </select>
-        {isAdmin && (
+        {isAdmin && tab === 'special' && (
           <button
             type="button"
             onClick={() =>
@@ -671,8 +792,80 @@ export function WeeklyPage({
         </div>
       )}
 
-      <div className={`grid grid-cols-1 gap-4 ${isStudent ? '' : 'xl:grid-cols-[1fr_21rem]'}`}>
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <div className={`grid grid-cols-1 gap-4 ${isStudent || tab === 'master' ? '' : 'xl:grid-cols-[1fr_21rem]'}`}>
+        <div className="min-w-0 space-y-4">
+        {tab === 'master' && (
+          <div className="overflow-hidden rounded-xl border-2 border-indigo-200 bg-white">
+            <div className="flex items-center gap-2 border-b border-indigo-100 bg-indigo-50 px-3 py-2 text-sm font-semibold text-indigo-900">
+              <Lock className="h-4 w-4" /> ตารางหลัก — {targets.find((t) => t.id === target)?.label ?? ''}
+              <span className="font-normal text-indigo-700">· ไม่รวมการย้าย งดสอน หรือกิจกรรมเฉพาะสัปดาห์</span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-xs">
+                <thead>
+                  <tr className="bg-indigo-900 text-white">
+                    <th className="sticky left-0 z-10 bg-indigo-900 px-3 py-2 text-left font-semibold">วัน</th>
+                    {periods.map((t) => (
+                      <th key={t.period} className={`px-2 py-2 text-center font-semibold ${t.period === lunch ? 'bg-gold-500 text-indigo-950' : ''}`}>
+                        คาบ {t.period}
+                        <div className="text-[10px] font-normal opacity-80">{t.period === lunch ? 'พักกลางวัน' : `${t.startTime.slice(0, 5)}–${t.endTime.slice(0, 5)}`}</div>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody key={`master-${view}-${target}`} className="anim-fade">
+                  {masterDays.map((day) => (
+                    <tr key={day}>
+                      <th className="sticky left-0 z-10 border border-slate-200 bg-slate-50 px-3 text-left font-bold text-slate-700">{DAY_NAMES_TH[day]}</th>
+                      {masterBlocksOf(day).map(({ period, span, items }) => (
+                        <td key={period} colSpan={span} className={`h-16 min-w-28 border border-slate-200 p-1 align-top ${period === lunch && span === 1 ? 'bg-gold-100/50' : ''}`}>
+                          <div className="flex h-full flex-col gap-1">
+                            {items.map((it) => {
+                              const off = maps.off.get(it.offeringId);
+                              const s = maps.subj.get(off?.subjectId ?? '');
+                              const kind = learningKindOf(s, off, it.segmentIndex);
+                              const n = off?.splitPattern?.length ?? 1;
+                              const tag = weekTagOf(it);
+                              const tIds = masterTeachers.get(it.id) ?? [];
+                              const gIds = maps.gByOff.get(it.offeringId) ?? [];
+                              return (
+                                <div
+                                  key={it.id}
+                                  className={`flex min-h-14 flex-1 flex-col items-center justify-center rounded-md border px-2 py-1 text-center text-[11px] leading-snug ${KIND_CARD[kind]}`}
+                                >
+                                  <KindBadge kind={kind} />
+                                  {n > 1 && <span className="mb-0.5 rounded bg-indigo-100 px-1 text-[10px] font-bold text-indigo-800">ช่วง {it.segmentIndex + 1}/{n}</span>}
+                                  {combinedOf(it.offeringId) && (
+                                    <span className="mb-0.5 rounded bg-teal-100 px-1.5 text-[10px] font-semibold text-teal-800">👥 {combinedOf(it.offeringId)}</span>
+                                  )}
+                                  <span className="font-semibold text-slate-800">
+                                    {s?.subjectCode} {s?.subjectName}
+                                  </span>
+                                  <span className="text-slate-500">
+                                    {[
+                                      view !== 'teacher' ? tIds.map((t) => maps.staff.get(t)?.fullName ?? '').join(', ') : '',
+                                      view !== 'group' ? gIds.map((g) => maps.group.get(g)?.groupCode ?? '').join(', ') : '',
+                                      view !== 'room' ? roomLabel(it.roomId) : '',
+                                    ]
+                                      .filter(Boolean)
+                                      .join(' · ')}
+                                  </span>
+                                  {tag && <span className="mt-0.5 rounded bg-violet-100 px-1.5 text-[10px] font-semibold text-violet-800">{tag}</span>}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <KindLegend />
+          </div>
+        )}
+        <div className={`overflow-hidden rounded-xl border border-slate-200 bg-white ${tab === 'master' ? 'hidden' : ''}`}>
 <div className="overflow-x-auto">
           <table className="w-full border-collapse text-xs">
             <thead>
@@ -799,6 +992,11 @@ export function WeeklyPage({
                                     ) : null;
                                   })()}
                                   {badge && <span className={`mb-0.5 rounded px-1.5 text-[10px] font-semibold ${badge.cls}`}>{badge.text}</span>}
+                                  {combinedText(o) && (
+                                    <span className="mb-0.5 rounded bg-teal-100 px-1.5 text-[10px] font-semibold text-teal-800" title="กลุ่มเรียนเหล่านี้เรียนพร้อมกันในห้องเดียวกัน">
+                                      👥 {combinedText(o)}
+                                    </span>
+                                  )}
                                   {o.roomId !== o.item.roomId && <span className="mb-0.5 rounded bg-amber-100 px-1.5 text-[10px] font-semibold text-amber-800">เปลี่ยนห้อง</span>}
                                   {pendingKeys.has(o.id) && <span className="mb-0.5 rounded bg-indigo-100 px-1.5 text-[10px] font-semibold text-indigo-800">⏳ รออนุมัติ</span>}
                                   <span className="font-semibold text-slate-800">
@@ -828,7 +1026,43 @@ export function WeeklyPage({
           <KindLegend />
         </div>
 
-        <aside className={`anim-stagger space-y-4 ${isStudent ? 'hidden' : ''}`}>
+        {tab === 'special' && (
+          <section className="rounded-xl border border-violet-200 bg-white p-4">
+            <h2 className="flex items-center gap-2 text-sm font-bold text-violet-900">
+              <CalendarClock className="h-4 w-4" /> สิ่งที่ต่างจากตารางหลัก · สัปดาห์ที่ {weekNo} ({thDate(weekStart)} – {thDate(weekEnd)})
+            </h2>
+            {changeCount === 0 ? (
+              <p className="mt-2 text-sm text-emerald-700">✓ สัปดาห์นี้เรียนตามตารางหลักทุกคาบ ไม่มีการปรับหรือกิจกรรมพิเศษ</p>
+            ) : (
+              <ul className="mt-2 divide-y divide-slate-100 text-sm">
+                {weekActivities.map((a) => (
+                  <li key={`act-${a.id}`} className="flex flex-wrap items-center gap-2 py-1.5">
+                    <span className="rounded bg-violet-100 px-1.5 text-xs font-semibold text-violet-800">กิจกรรมพิเศษ</span>
+                    <span className="font-semibold text-slate-800">{a.name}</span>
+                    <span className="text-slate-600">
+                      {slotText(a.date, a.startPeriod)}
+                      {a.duration > 1 ? `–${a.startPeriod + a.duration - 1}` : ''}
+                      {' · '}
+                      {a.groupIds.length === ctx.studentGroups.length ? 'ทุกกลุ่มเรียน' : a.groupIds.map((g) => maps.group.get(g)?.groupCode ?? '').join(', ')}
+                      {a.roomId ? ` · ${roomLabel(a.roomId)}` : ''}
+                      {a.note ? ` · ${a.note}` : ''}
+                    </span>
+                  </li>
+                ))}
+                {changes.map((c) => (
+                  <li key={c.id} className="flex flex-wrap items-center gap-2 py-1.5">
+                    <span className={`rounded px-1.5 text-xs font-semibold ${c.cls}`}>{c.tag}</span>
+                    <span className="font-semibold text-slate-800">{c.what}</span>
+                    <span className="text-slate-600">{c.text}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+        </div>
+
+        <aside className={`anim-stagger space-y-4 ${isStudent || tab === 'master' ? 'hidden' : ''}`}>
           {selected && (
             <section className="rounded-xl border-2 border-indigo-200 bg-white p-4">
               <div className="flex items-start justify-between gap-2">

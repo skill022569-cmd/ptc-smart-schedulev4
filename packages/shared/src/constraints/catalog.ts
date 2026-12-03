@@ -66,8 +66,8 @@ const HARD_SPECS: Record<HardConstraintCode, EntrySpec> = {
   H19: { nameTh: 'ครูมีสิทธิ์สอนรายวิชา', descriptionTh: 'ครูผู้สอนต้องมีสิทธิ์สอนรายวิชานั้น (teach.csv)', category: 'teacher', defaultWeight: 10 },
   H20: { nameTh: 'จัดชั่วโมงครบตามหลักสูตร', descriptionTh: 'ทุกรายวิชาต้องจัดครบจำนวนคาบต่อสัปดาห์และไม่มีรายการค้างในถาด', category: 'curriculum', defaultWeight: 20 },
   H21: { nameTh: 'ช่วงเวลาที่กลุ่มเรียนว่าง', descriptionTh: 'ห้ามจัดในคาบที่กลุ่มเรียนไม่ว่างหรือคาบที่ไม่เปิดสอน', category: 'student', defaultWeight: 10 },
-  H22: { nameTh: 'ทุกกลุ่มเรียนต้องมีคาบโฮมรูม', descriptionTh: 'ทุกกลุ่มเรียนต้องมีคาบกิจกรรมโฮมรูมในตารางอย่างน้อย 1 คาบต่อสัปดาห์', category: 'student', defaultWeight: 20 },
-  H24: { nameTh: 'วิชาปฏิบัติต่อวันของกลุ่มเรียน', descriptionTh: 'แต่ละกลุ่มเรียนมีวิชาปฏิบัติได้ไม่เกินจำนวนวิชาที่กำหนดต่อวัน (เลือกเฉพาะบางวันได้)', category: 'student', defaultWeight: 10, defaultParams: { maxSubjects: 1, days: [], excludeActivities: true } },
+  H22: { nameTh: 'คาบโฮมรูมที่มีในข้อมูลต้องได้ลงตาราง', descriptionTh: 'กลุ่มเรียนที่มีวิชาโฮมรูมในข้อมูล ต้องได้ลงคาบโฮมรูมในตาราง (ระบบไม่เพิ่มวิชาโฮมรูมเอง)', category: 'student', defaultWeight: 20 },
+  H24: { nameTh: 'วิชาปฏิบัติต่อวันของกลุ่มเรียน', descriptionTh: 'แต่ละกลุ่มเรียนมีวิชาหรือคาบปฏิบัติได้ไม่เกินที่กำหนดต่อวัน (เลือกเฉพาะบางวันได้)', category: 'student', defaultWeight: 10, defaultParams: { maxSubjects: 1, days: [], excludeActivities: true } },
   H23: { nameTh: 'ครูโฮมรูมคือครูที่ปรึกษา', descriptionTh: 'ผู้สอนคาบโฮมรูมต้องเป็นครูที่ปรึกษาของกลุ่มเรียนนั้นเท่านั้น', category: 'teacher', defaultWeight: 20 },
 };
 

@@ -689,17 +689,20 @@ describe('validateDataset7', () => {
     });
   });
 
-  it('warns TEACHER_OVERLOAD_RISK when a sole eligible teacher exceeds max weekly periods', () => {
+  it('warns TEACHER_OVERLOAD_RISK when a sole eligible teacher exceeds max weekly periods even with combined classes', () => {
     const base = cleanEnglishFiles();
     const groups = Array.from({ length: 8 }, (_, i) => `H${i + 1},Group ${i + 1},30,ปวช.,`);
-    const files = {
+    const filesWith = (max: number) => ({
       ...base,
       student_group: csv('group_code,group_name,student_count,level,unavailable_slots', ...groups),
       register: csv('subject_code,group_code', ...groups.map((_, i) => `S2,H${i + 1}`)), // 8 × 4 = 32 periods
-      teacher: csv('teacher_code,full_name,max_weekly_periods', 'T1,ครูหนึ่ง,', 'T2,ครูสอง,24', 'T3,ครูสาม,'),
+      teacher: csv('teacher_code,full_name,max_weekly_periods', 'T1,ครูหนึ่ง,', `T2,ครูสอง,${max}`, 'T3,ครูสาม,'),
       room: csv('room_code,capacity,room_type', 'R101,40,theory', 'LAB1,40,lab_com'),
-    };
-    const result = validateDataset7(parseDataset7(files));
+    });
+    // 32 periods > 24, but the 8 classes of one subject can study together (4 periods): the scheduler handles it.
+    expect(issuesOf(validateDataset7(parseDataset7(filesWith(24))).issues, 'TEACHER_OVERLOAD_RISK')).toEqual([]);
+    // Even combined (4 periods) the teacher has only 3: warn.
+    const result = validateDataset7(parseDataset7(filesWith(3)));
     const overload = issuesOf(result.issues, 'TEACHER_OVERLOAD_RISK');
     expect(overload).toHaveLength(1);
     expectThaiIssue(overload[0]);

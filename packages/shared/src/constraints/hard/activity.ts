@@ -8,8 +8,12 @@ export const evaluateH22: ConstraintEvaluator = ({ index }) => {
   for (const p of index.placed) {
     if (isHomeroomSubject(p.subject)) for (const g of p.audienceGroupIds) covered.add(g);
   }
+  // Only groups the data gives a homeroom subject to: the system never adds one by itself.
   const groupsThisTerm = new Set<string>();
-  for (const o of index.termOfferings) for (const g of index.groupIdsByOffering.get(o.id) ?? []) groupsThisTerm.add(g);
+  for (const o of index.termOfferings) {
+    if (!isHomeroomSubject(index.subjectById.get(o.subjectId))) continue;
+    for (const g of index.groupIdsByOffering.get(o.id) ?? []) groupsThisTerm.add(g);
+  }
 
   const out: ViolationDraft[] = [];
   for (const groupId of [...groupsThisTerm].sort()) {

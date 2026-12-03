@@ -51,7 +51,7 @@ import {
   timeSlots,
 } from '../db/schema';
 import { buildCanonicalConstraintConfigs } from '../db/seed';
-import { applyChallengeRules } from '../engine/challenge';
+import { applyChallengeRules, builtinSchedulingRules } from '../engine/challenge';
 import { buildDataset7Tables } from './import/to-tables';
 import type { PeopleSyncSummary } from './people-sync';
 import { syncPeopleAfterImport } from './people-sync.service';
@@ -218,7 +218,7 @@ export async function loadContextFromDb(options: {
   versionId?: string;
   profileName?: string;
   overrides?: Partial<Record<ConstraintCode, ConstraintOverride>>;
-  /** Skip the saved scheduling rules (raw imported data). */
+  /** Skip the built-in and saved scheduling rules (raw imported data). */
   withoutRules?: boolean;
 } = {}): Promise<LoadedWorkspace> {
   const epoch = cacheEpoch;
@@ -248,9 +248,11 @@ export async function loadContextFromDb(options: {
     constraintConfigs: c.constraintConfigs ? [...c.constraintConfigs] : [],
     overrides: options.overrides,
   };
-  // Saved scheduling rules (กฎการจัดตาราง) are part of the problem: every run, check and
-  // manual move sees them, not only the rule lab's what-if preview.
-  const ruled = options.withoutRules ? ctx : applyChallengeRules(ctx, snap.challengeRules);
+  // The built-in scheduling rules (see engine/challenge/builtin.ts) and any saved rules are part of the
+  // problem: every run, check and manual move sees them, not only the rule lab's what-if preview.
+  const ruled = options.withoutRules
+    ? ctx
+    : applyChallengeRules(ctx, [...builtinSchedulingRules(ctx), ...snap.challengeRules]);
   loadedCtxMeta.set(ruled, { versionId: snap.activeVersion?.id ?? null, epoch });
 
   return {
@@ -467,12 +469,11 @@ export async function commitDataset7ToDb(params: {
 
   await db.transaction(async (tx) => {
     for (const name of [...TABLE_NAMES].reverse()) {
-      // Scheduling rules target teachers/rooms/groups by code, so they carry over to the new data.
-      if (name === 'accounts' || name === 'consent_records' || name === 'challenge_rules') continue;
+      // A new import replaces all old data (saved rules too); only login accounts and PDPA consents stay.
+      if (name === 'accounts' || name === 'consent_records') continue;
       await tx.delete(SCHEMA_TABLES[name]);
     }
     await tx.insert(terms).values(termRow as never);
-    await tx.update(challengeRules).set({ termId: termRow.id } as never);
     if (slotRows.length) await tx.insert(timeSlots).values(slotRows as never);
     const depts = t.departments;
     if (depts.length) await tx.insert(departments).values(depts as never);

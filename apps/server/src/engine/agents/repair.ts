@@ -126,6 +126,11 @@ export function runRepair(
     );
   }
 
+  // The good items were only held in place for this repair: give back each item's own lock, so the saved
+  // timetable is not locked as a whole (a locked class cannot be moved or cancelled for one week).
+  const ownLocked = new Set(ctx.items.filter((i) => i.isLocked).map((i) => i.id));
+  output = { ...output, items: output.items.map((i) => ({ ...i, isLocked: ownLocked.has(i.id) || scoutIds.has(i.id) })) };
+
   const beforeMap = new Map(ctx.items.map((i) => [taskNaturalKey(i.offeringId, i.segmentIndex, i.subgroupId ?? null), i]));
   let movedCount = 0;
   for (const item of output.items) {

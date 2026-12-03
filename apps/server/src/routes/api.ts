@@ -7,8 +7,6 @@ import {
   autoPlaceTray,
   BUILT_IN_PROFILES,
   CONSTRAINT_CATALOG,
-  HOMEROOM_SUBJECT_CODE,
-  HOMEROOM_SUBJECT_NAME,
   buildQualitySummary4D,
   isHomeroomSubject,
   roomTypeLabelTh,
@@ -27,13 +25,11 @@ import {
 } from '@ptc/shared';
 import { db, pool, testConnection } from '../db/client';
 import { resolveProjectFile } from '../db/env';
-import { contextToDataset7Files, scenarioToDataset7Files, stableId, toCsv } from '../db/scenario-builder';
+import { contextToDataset7Files, scenarioToDataset7Files, toCsv } from '../db/scenario-builder';
 import JSZip from 'jszip';
 import {
   accounts,
   challengeRules,
-  importJobs,
-  courseOfferings,
   issueReports,
   offeringGroups,
   offeringTeachers,
@@ -519,8 +515,7 @@ export function createApiRouter(): Router {
     const zip = req.query.format === 'zip';
     try {
       const { ws, files, people } = await currentData();
-      const [job] = await db.select().from(importJobs).orderBy(desc(importJobs.createdAt)).limit(1);
-      const timetable = exportCompetitionOutputCsv(ws.ctx, (job?.stats as { timeslotIds?: Record<string, string> } | null)?.timeslotIds);
+      const timetable = exportCompetitionOutputCsv(ws.ctx);
       const date = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Bangkok' });
       await logActivity(req, 'backup', { format: zip ? 'zip' : 'xlsx' });
       if (zip) {
@@ -639,17 +634,32 @@ export function createApiRouter(): Router {
     const ws = await loadContextFromDb({ profileName: opts.profileName });
     const runId = `run:${Date.now()}`;
     const versionId = `ver:${Date.now()}`;
-    const pipe = runAgenticPipeline({
-      ctx: ws.ctx,
-      algorithm: opts.algorithm as SchedulingAlgorithm,
-      seed: opts.seed,
-      maxIterations: opts.maxIterations,
-      timeLimitSec: opts.timeLimitSec,
-      versionId,
-    });
+    // The automatic timetable should come out complete and usable at once: when a seed leaves Hard violations
+    // (e.g. periods in the tray), retry with the next seeds within the time limit and keep the best result.
+    const runPipe = (seed: number) =>
+      runAgenticPipeline({
+        ctx: ws.ctx,
+        algorithm: opts.algorithm as SchedulingAlgorithm,
+        seed,
+        maxIterations: opts.maxIterations,
+        timeLimitSec: opts.timeLimitSec,
+        versionId,
+      });
+    const score = (p: ReturnType<typeof runPipe>) => p.report.hardCount * 1000 + p.qualitySummary.scheduleCompleteness.unplacedCount;
+    // Vercel stops a request at 60 s: only start another attempt when the last one would still fit in ~45 s.
+    const startedAt = Date.now();
+    let last = Date.now();
+    let pipe = runPipe(opts.seed);
+    for (let attempt = 1; attempt < 8 && pipe.report.hardCount > 0; attempt++) {
+      const took = Date.now() - last;
+      if (Date.now() - startedAt + took > 45_000) break;
+      last = Date.now();
+      const next = runPipe(opts.seed + attempt);
+      if (score(next) < score(pipe)) pipe = next;
+    }
 
     const versionName =
-      opts.versionName?.trim() || `${opts.algorithm.toUpperCase()} (${opts.profileName}) #${opts.seed}`;
+      opts.versionName?.trim() || `${opts.algorithm.toUpperCase()} (${opts.profileName}) #${pipe.seed}`;
 
     await saveScheduleVersionAtomic({
       version: {
@@ -917,48 +927,19 @@ export function createApiRouter(): Router {
       return;
     }
 
-    // Homeroom offering(s) of this group in the current term: retarget them to the new advisor,
-    // or open one when the group has none yet (H22).
+    // Homeroom offering(s) of this group that the data has: retarget them to the new advisor.
+    // The timetable holds only imported or hand-added subjects, so none is opened here.
     const homeroomSubjectIds = new Set(ws.ctx.subjects.filter((s) => isHomeroomSubject(s)).map((s) => s.id));
     const groupOfferingIds = new Set(ws.ctx.offeringGroups.filter((og) => og.groupId === groupId).map((og) => og.offeringId));
     const homeroomOfferings = ws.ctx.offerings.filter(
       (o) => o.termId === ws.ctx.term.id && homeroomSubjectIds.has(o.subjectId) && groupOfferingIds.has(o.id),
     );
-    let createdOffering = false;
     await db.transaction(async (tx) => {
       await tx.update(studentGroups).set({ advisorStaffId: advisorId }).where(eq(studentGroups.id, groupId));
       if (!advisorId) return;
-      let subjectId = [...homeroomSubjectIds][0];
-      if (!subjectId) {
-        subjectId = stableId('master', 'subject', HOMEROOM_SUBJECT_CODE);
-        await tx.insert(subjects).values({
-          id: subjectId,
-          subjectCode: HOMEROOM_SUBJECT_CODE,
-          curriculumYear: ws.ctx.term.academicYear,
-          subjectName: HOMEROOM_SUBJECT_NAME,
-          theoryHours: 0,
-          practiceHours: 1,
-          credits: 0,
-          category: 'activity',
-          defaultSplit: [1],
-        } as never);
-      }
       const offeringIds = homeroomOfferings.map((o) => o.id);
-      if (offeringIds.length === 0) {
-        const offeringId = stableId('master', 'offering', HOMEROOM_SUBJECT_CODE, group.groupCode, ws.ctx.term.id);
-        await tx.insert(courseOfferings).values({
-          id: offeringId,
-          termId: ws.ctx.term.id,
-          subjectId,
-          offeringType: 'activity',
-          periodsPerWeek: 1,
-          splitPattern: [1],
-          maxStudents: group.studentCount,
-        } as never);
-        await tx.insert(offeringGroups).values({ offeringId, groupId } as never);
-        offeringIds.push(offeringId);
-        createdOffering = true;
-      }
+      if (offeringIds.length === 0) return;
+      const subjectId = homeroomOfferings[0]!.subjectId;
       await tx.delete(offeringTeachers).where(inArray(offeringTeachers.offeringId, offeringIds));
       await tx.insert(offeringTeachers).values(
         offeringIds.map((offeringId) => ({ offeringId, staffId: advisorId, subgroupCode: null, role: 'main' })) as never,
@@ -971,10 +952,11 @@ export function createApiRouter(): Router {
     invalidateWorkspaceCache();
     res.json({
       ok: true,
-      createdOffering,
-      messageTh: createdOffering
-        ? 'บันทึกครูที่ปรึกษาและเปิดคาบโฮมรูมให้แล้ว กรุณารันจัดตารางใหม่เพื่อวางคาบโฮมรูม'
-        : 'บันทึกครูที่ปรึกษาแล้ว คาบโฮมรูมจะใช้ครูท่านนี้เมื่อรันจัดตารางครั้งถัดไป',
+      createdOffering: false,
+      messageTh:
+        homeroomOfferings.length > 0
+          ? 'บันทึกครูที่ปรึกษาแล้ว คาบโฮมรูมจะใช้ครูท่านนี้เมื่อรันจัดตารางครั้งถัดไป'
+          : 'บันทึกครูที่ปรึกษาแล้ว',
     });
   });
 
@@ -1316,11 +1298,9 @@ export function createApiRouter(): Router {
     const vName = ws.activeVersion?.name ?? versionId;
 
     if (format === 'output') {
-      const [job] = await db.select().from(importJobs).orderBy(desc(importJobs.createdAt)).limit(1);
-      const stats = job?.stats as { timeslotIds?: Record<string, string> } | null | undefined;
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', 'attachment; filename="output.csv"');
-      res.send(exportCompetitionOutputCsv(ws.ctx, stats?.timeslotIds));
+      res.send(exportCompetitionOutputCsv(ws.ctx));
       return;
     }
     if (format === 'csv') {

@@ -79,7 +79,15 @@ export function TimetableSheet({ ix, kind, targetId }: { ix: ScheduleIndex; kind
     const groups = ix.groupsOf(i).map((g) => ix.groupById.get(g)?.groupCode ?? '').join(', ');
     const room = i.roomId ? `ห้อง ${ix.roomById.get(i.roomId)?.roomCode ?? ''}` : '';
     const sub = i.subgroupId ? `กลุ่ม ${ix.subgroupById.get(i.subgroupId)?.code ?? ''} · ` : '';
-    const line = kind === 'group' ? [teachers, room] : kind === 'teacher' ? [groups, room] : [groups, teachers];
+    const gIds = ix.groupsOf(i);
+    // Combined class: say which group(s) study together with this one.
+    const together =
+      gIds.length > 1
+        ? kind === 'group'
+          ? `เรียนรวมกับ ${gIds.filter((g) => g !== targetId).map((g) => ix.groupById.get(g)?.groupCode ?? '').join(', ')}`
+          : 'เรียนรวม'
+        : '';
+    const line = kind === 'group' ? [teachers, room, together] : kind === 'teacher' ? [groups, room, together] : [groups, teachers, together];
     return { name: s?.subjectName ?? '-', code: s?.subjectCode ?? '', detail: sub + line.filter(Boolean).join(' - ') };
   };
 

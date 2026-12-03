@@ -75,25 +75,25 @@ describe('demo-data/ptc-demo-college.xlsx round trip (what the import page does)
   }, 120_000);
 });
 
-describe('scouts are for year 1 only (import)', () => {
-  it('drops scout registrations of other years; every group keeps its homeroom', async () => {
+describe('import keeps exactly the files (no added or dropped subjects)', () => {
+  it('keeps every register row as it is and adds no homeroom or other subject', async () => {
     const { buildDemoWorkbook } = await import('../apps/server/src/db/generate-demo-workbook');
     const { xlsxToDataset7 } = await import('../apps/server/src/services/import/excel');
     const { parseDataset7 } = await import('../apps/server/src/services/import');
     const { buildDataset7Tables } = await import('../apps/server/src/services/import/to-tables');
     const { files } = await xlsxToDataset7((await buildDemoWorkbook()).buffer);
-    // An older file registered scouts for year 2 and 3 as well (one of them combined with a year-1 group).
+    // Scouts registered for year 2 and 3 too: they stay as registered.
     files.register += 'RX01,ACT-SC,ACC-ปวช.2/1,1,\nRX02,ACT-SC,AUTO-ปวช.3/1;AUTO-ปวช.1/1,1,\n';
-    const t = buildDataset7Tables(parseDataset7(files), 'scout-rule');
-    const year = new Map(t.studentGroups.map((g) => [g.id, g.yearNo]));
-    const scoutSubject = t.subjects.find((s) => s.subjectCode === 'ACT-SC')!;
-    const scoutOfferings = new Set(t.offerings.filter((o) => o.subjectId === scoutSubject.id).map((o) => o.id));
-    const scoutGroups = t.offeringGroups.filter((og) => scoutOfferings.has(og.offeringId)).map((og) => year.get(og.groupId));
-    expect(scoutGroups.length).toBeGreaterThan(0);
-    expect(scoutGroups.every((y) => y === 1)).toBe(true);
-    const homeroomSubject = t.subjects.find((s) => s.subjectCode === 'ACT-HR')!;
-    const homeroomOfferings = new Set(t.offerings.filter((o) => o.subjectId === homeroomSubject.id).map((o) => o.id));
-    expect(new Set(t.offeringGroups.filter((og) => homeroomOfferings.has(og.offeringId)).map((og) => og.groupId)).size).toBe(t.studentGroups.length);
+    const bundle = parseDataset7(files);
+    const t = buildDataset7Tables(bundle, 'exact-import');
+    const fileSubjects = new Set(bundle.subjects.map((s) => s.subjectCode));
+    expect(t.subjects.every((s) => fileSubjects.has(s.subjectCode))).toBe(true);
+    expect(t.subjects).toHaveLength(bundle.subjects.length);
+    const fileRegisters = bundle.registers.filter((r) => fileSubjects.has(r.subjectCode));
+    expect(t.offerings).toHaveLength(fileRegisters.length);
+    const groupCode = new Map(t.studentGroups.map((g) => [g.id, g.groupCode]));
+    const rx02 = t.offerings.find((o) => o.id === t.offerings[fileRegisters.findIndex((r) => r.offeringCode === 'RX02')]?.id)!;
+    expect(t.offeringGroups.filter((og) => og.offeringId === rx02.id).map((og) => groupCode.get(og.groupId)).sort()).toEqual(['AUTO-ปวช.1/1', 'AUTO-ปวช.3/1']);
   });
 });
 

@@ -6,7 +6,6 @@ import { describe, expect, it } from 'vitest';
 import type { Dataset7Files } from '../packages/shared/src';
 import {
   DEFAULT_ROOM_CAPACITY,
-  DEFAULT_STUDENT_COUNT,
   normalizeRoomType,
   parseDataset7,
   parsePeriod,
@@ -237,14 +236,8 @@ describe('Competition 7-CSV direct import', () => {
     expect(result.stats.classSlotsPerWeek).toBe(55);
     expect(result.stats.totalWeeklyPeriods).toBe(197);
 
-    // Warnings for omitted student_count (default 30) and room capacity (default 100 "ไม่ระบุความจุ ถือว่าไม่จำกัด")
-    const groupWarn = result.issues.find((i) => i.file === 'student_group' && i.code === 'MISSING_COLUMN');
-    expect(groupWarn?.severity).toBe('warning');
-    expect(groupWarn?.message).toContain(String(DEFAULT_STUDENT_COUNT));
-
-    const roomWarn = result.issues.find((i) => i.file === 'room' && i.code === 'MISSING_COLUMN');
-    expect(roomWarn?.severity).toBe('warning');
-    expect(roomWarn?.message).toContain('ไม่ระบุความจุ ถือว่าไม่จำกัด');
+    // Omitted student_count / room capacity are normal for this dataset: defaults, no warning.
+    expect(result.issues.some((i) => i.code === 'MISSING_COLUMN')).toBe(false);
 
     // Teachers without max_weekly_periods are NOT falsely capped at 24 (T02=37, T03=30 should not warn)
     const overloadWarnings = result.issues.filter((i) => i.code === 'TEACHER_OVERLOAD_RISK');

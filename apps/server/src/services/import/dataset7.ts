@@ -581,16 +581,7 @@ function parseStudentGroups(
   issues: DataCheckIssue[],
 ): StudentGroupCsvRow[] {
   const rows: StudentGroupCsvRow[] = [];
-  if (columns.studentCount === undefined) {
-    issues.push({
-      severity: 'warning',
-      code: 'MISSING_COLUMN',
-      file: 'student_group',
-      row: 1,
-      message: `ไฟล์ student_group.csv ไม่มีคอลัมน์ "จำนวนนักเรียน" ระบบใช้ค่าเริ่มต้น ${DEFAULT_STUDENT_COUNT} คนต่อกลุ่ม`,
-      suggestions: ['เพิ่มคอลัมน์ student_count ใน student_group.csv หากต้องการระบุจำนวนนักเรียนจริงของแต่ละกลุ่ม'],
-    });
-  }
+  // No student_count column (the competition file has none): every group gets the default size, no warning.
   for (const record of table.records) {
     const r = new RowReader('student_group', record, columns, issues);
     const groupCode = r.text('groupCode', true);
@@ -767,16 +758,7 @@ function parseTeaches(table: CsvTable, columns: Columns<'teach'>, issues: DataCh
 
 function parseRooms(table: CsvTable, columns: Columns<'room'>, issues: DataCheckIssue[]): RoomCsvRow[] {
   const rows: RoomCsvRow[] = [];
-  if (columns.capacity === undefined) {
-    issues.push({
-      severity: 'warning',
-      code: 'MISSING_COLUMN',
-      file: 'room',
-      row: 1,
-      message: `ไฟล์ room.csv ไม่ระบุความจุ ถือว่าไม่จำกัด (ระบบตั้งค่าเริ่มต้น ${DEFAULT_ROOM_CAPACITY} ที่นั่งต่อห้อง)`,
-      suggestions: ['เพิ่มคอลัมน์ capacity ใน room.csv หากต้องการให้ระบบตรวจสอบความจุจริงของแต่ละห้อง'],
-    });
-  }
+  // No capacity column (the competition manual: do not invent room capacity): rooms are unlimited, no warning.
   for (const record of table.records) {
     const r = new RowReader('room', record, columns, issues);
     const roomCode = r.text('roomCode', true);

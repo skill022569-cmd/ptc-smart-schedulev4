@@ -12,6 +12,7 @@ import { buildDataset7Tables } from '../apps/server/src/services/import/to-table
 import { exportCompetitionOutputCsv } from '../apps/server/src/services/export/csv';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+const OUT_DAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI'];
 let timeslot = 'timeslot_id,day,period,start,end\n';
 let id = 1;
 for (const d of DAYS) {
@@ -92,8 +93,8 @@ describe('Official 7-CSV dataset -> output.csv', () => {
     expect(res.report.hardCount).toBe(0);
     expect(res.qualitySummary.scheduleCompleteness.unplacedCount).toBe(0);
 
-    const csv = exportCompetitionOutputCsv({ ...ctx, items: res.items, itemTeachers: res.itemTeachers }, t.timeslotIds).toString('utf8');
-    expect(csv.split('\n')[0]).toBe('group_id,timeslot_id,day,period,subject_id,teacher_id,room_id');
+    const csv = exportCompetitionOutputCsv({ ...ctx, items: res.items, itemTeachers: res.itemTeachers }).toString('utf8');
+    expect(csv.split('\n')[0]).toBe('group_id,day,period,subject_id,teacher_id,room_id');
     const rows = parseCsv(csv);
     const periodsOf = new Map(SUBJECTS.map(([c, , th, pr]) => [c, th + pr]));
     const teachable = new Set(files.teach.split('\n').slice(1));
@@ -106,16 +107,17 @@ describe('Official 7-CSV dataset -> output.csv', () => {
       // 4: total periods
       expect(mine.length).toBe([...periodsOf.values()].reduce((a, b) => a + b, 0));
       // 5: at most 10 periods per day
-      for (const d of DAYS) expect(mine.filter((r) => r.day === d).length).toBeLessThanOrEqual(10);
+      for (const d of OUT_DAYS) expect(mine.filter((r) => r.day === d).length).toBeLessThanOrEqual(10);
     }
     // 2: period 5 is the break
     expect(rows.filter((r) => r.period === '5')).toEqual([]);
-    // timeslot_id matches the imported timeslot.csv
-    for (const r of rows) expect(r.timeslot_id).toBe(String(DAYS.indexOf(r.day!) * 12 + Number(r.period)));
+    // exactly the 6 columns of the manual; day codes MON..FRI
+    for (const r of rows) expect(Object.keys(r)).toEqual(['group_id', 'day', 'period', 'subject_id', 'teacher_id', 'room_id']);
+    for (const r of rows) expect(OUT_DAYS).toContain(r.day);
     // 6 & 7: no teacher or room double-booked in the same timeslot
     const seen = new Set<string>();
     for (const r of rows) {
-      for (const k of [`T|${r.teacher_id}|${r.timeslot_id}`, `R|${r.room_id}|${r.timeslot_id}`]) {
+      for (const k of [`T|${r.teacher_id}|${r.day}|${r.period}`, `R|${r.room_id}|${r.day}|${r.period}`]) {
         expect(seen.has(k), k).toBe(false);
         seen.add(k);
       }

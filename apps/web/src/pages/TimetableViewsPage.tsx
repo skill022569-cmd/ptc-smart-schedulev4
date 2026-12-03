@@ -139,7 +139,7 @@ export function TimetableViewsPage({ profile, initial = null }: { profile: strin
             <button
               type="button"
               onClick={() => save(api.exportUrl(vId, 'output'), 'output.csv')}
-              title="ไฟล์ผลลัพธ์ตามรูปแบบกรรมการ: group_id,timeslot_id,day,period,subject_id,teacher_id,room_id"
+              title="ไฟล์ผลลัพธ์ตามรูปแบบกรรมการ: group_id,day,period,subject_id,teacher_id,room_id"
               className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-700 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-800"
             >
               <Download className="h-3.5 w-3.5" /> output.csv (ส่งกรรมการ)

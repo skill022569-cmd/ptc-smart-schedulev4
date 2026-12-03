@@ -7,9 +7,9 @@
  *    (the audit log keeps every removed row, so nothing is lost; the backup .zip/.xlsx also has them);
  *  - kept with no group ("ไม่มีกลุ่มเรียน") when a login account points at them or an admin added them one by one
  *    / self-registered, so no account is left pointing at nobody and an admin can move them to a new group.
- * ฝ่ายวิชาการ: rows that came from the previous import (or, for rows saved before the source was recorded, whose
- * code was a teacher.csv staff code) leave with it, unless the new teacher.csv still has the code or an account
- * points at them. People added on the ฝ่ายวิชาการ page or by self-registration always stay.
+ * ฝ่ายวิชาการ: the list follows the imported data — every row whose code is not in the new teacher.csv is removed,
+ * whoever added it, unless a login account points at it (so no account is left pointing at nobody).
+ * The audit log keeps every removed row.
  * An import with no groups (or no teachers) leaves the students (or ฝ่ายวิชาการ) as they are: an empty file
  * is far more likely a mistake than a college with nobody in it.
  * Accounts: each non-student account follows its person code to the new staff row (exact code, or the same
@@ -89,7 +89,6 @@ export function planPeopleSync(input: {
   newGroupCodes: readonly string[];
 }): PeopleSyncPlan {
   const groups = new Set(input.newGroupCodes);
-  const oldStaff = new Set(input.oldStaffCodes.map((c) => c.toUpperCase()));
   const newStaff = new Set(input.newStaffCodes.map((c) => c.toUpperCase()));
   const linked = new Set<string>();
   for (const a of input.accounts) {
@@ -105,9 +104,8 @@ export function planPeopleSync(input: {
       if (groups.size === 0 || p.groupCode == null || groups.has(p.groupCode)) continue;
       (isLinked(p) || addedByHand(p) ? plan.detachStudents : plan.removeStudents).push(p);
     } else {
-      if (newStaff.size === 0 || addedByHand(p) || isLinked(p) || newStaff.has(p.code.toUpperCase())) continue;
-      const fromImport = p.source === 'import' || (p.source == null && oldStaff.has(p.code.toUpperCase()));
-      if (fromImport) plan.removeAcademic.push(p);
+      if (newStaff.size === 0 || isLinked(p) || newStaff.has(p.code.toUpperCase())) continue;
+      plan.removeAcademic.push(p);
     }
   }
 

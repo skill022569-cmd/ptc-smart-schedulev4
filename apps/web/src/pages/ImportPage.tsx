@@ -28,25 +28,25 @@ const firstFew = (list: string[], n = 6) => (list.length > n ? `${list.slice(0, 
 function PeopleImpact({ impact, people }: { impact: PeopleSyncSummary; people: { student?: string; academic?: string } }) {
   const { students, academic, accounts } = impact;
   return (
-    <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+    <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-800">
       <div className="font-semibold">เมื่อกดนำเข้า รายชื่อบุคคลในระบบจะเปลี่ยนตามข้อมูลชุดนี้</div>
       <ul className="mt-1 list-disc space-y-0.5 pl-5">
         <li>
           นักเรียน: ลบ {th(students.remove)} คน
           {students.detach > 0 && <> · ย้ายไป "ไม่มีกลุ่มเรียน" {th(students.detach)} คน (มีบัญชีผู้ใช้ หรือเพิ่ม/ลงทะเบียนเอง)</>}
-          {students.oldGroups.length > 0 && <span className="text-amber-800"> — กลุ่มเรียนเดิมที่ไม่มีในชุดใหม่: {firstFew(students.oldGroups)}</span>}
+          {students.oldGroups.length > 0 && <span className="text-slate-600"> — กลุ่มเรียนเดิมที่ไม่มีในชุดใหม่: {firstFew(students.oldGroups)}</span>}
           {students.remove + students.detach === 0 && ' (ไม่มีนักเรียนที่อยู่ในกลุ่มเรียนที่หายไป)'}
         </li>
         {people.student && <li>เพิ่ม/ปรับนักเรียนจากไฟล์ที่เลือก {th(rowCount(people.student))} คน</li>}
         <li>
-          ฝ่ายวิชาการ: ลบ {th(academic.remove)} คน{academic.codes.length > 0 && ` (${firstFew(academic.codes)})`} · คนที่เพิ่มเองในหน้าฝ่ายวิชาการหรือลงทะเบียนเองยังอยู่
+          ฝ่ายวิชาการ: ลบ {th(academic.remove)} คน{academic.codes.length > 0 && ` (${firstFew(academic.codes)})`} · เหลือเฉพาะรายชื่อที่มีในไฟล์ที่นำเข้า
         </li>
         {people.academic && <li>เพิ่ม/ปรับฝ่ายวิชาการจากไฟล์ที่เลือก {th(rowCount(people.academic))} คน</li>}
         <li>
           บัญชีผู้ใช้: ผูกกับครูชุดใหม่ {th(accounts.linked)} บัญชี
           {accounts.unlinked > 0 && <> · ไม่พบครูรหัสตรงกัน {th(accounts.unlinked)} บัญชี ({firstFew(accounts.unlinkedUsernames)})</>} · ไม่สร้างบัญชีหรือรหัสผ่านใหม่
           {accounts.changes.length > 0 && (
-            <span className="block text-xs text-amber-800">
+            <span className="block text-xs text-slate-600">
               {firstFew(accounts.changes.map((c) => `${c.username}: ${c.from ?? '—'} → ${c.to ?? '—'}`), 8)}
             </span>
           )}
@@ -388,9 +388,9 @@ export function ImportPage({ profile, onCommitted }: { profile: string; onCommit
           ) : (
             <div className="space-y-2">
               {validation.issues.map((iss, idx) => (
-                <div key={idx} className={`rounded-lg border p-3 text-sm ${iss.severity === 'error' ? 'border-red-200 bg-red-50/70' : 'border-amber-200 bg-amber-50/70'}`}>
+                <div key={idx} className={`rounded-lg border p-3 text-sm ${iss.severity === 'error' ? 'border-red-200 bg-red-50/70' : 'border-slate-200 bg-slate-50'}`}>
                   <div className="flex items-center gap-2 font-semibold">
-                    <AlertCircle className={`h-4 w-4 ${iss.severity === 'error' ? 'text-red-600' : 'text-amber-600'}`} />
+                    <AlertCircle className={`h-4 w-4 ${iss.severity === 'error' ? 'text-red-600' : 'text-slate-500'}`} />
                     <span>[{iss.code}] {FILE_TH[iss.file]?.name ?? iss.file} ({iss.file}.csv) {iss.row ? `แถว ${iss.row}` : ''}</span>
                   </div>
                   <div className="mt-1 text-slate-800">{iss.message}</div>

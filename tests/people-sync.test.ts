@@ -71,7 +71,7 @@ describe('People sync after a 7-file import', () => {
     expect(plan.detachStudents.map((p) => p.code)).toEqual(['L1', 'L2', 'M1', 'R1']);
   });
 
-  it('drops ฝ่ายวิชาการ that came from the old teacher.csv or an earlier import, keeps hand-added and registered ones', () => {
+  it('drops every ฝ่ายวิชาการ row not in the new teacher.csv, except one a login account points at', () => {
     const plan = planPeopleSync({
       people: [academic('A001'), academic('A004'), academic('AC001'), academic('AC009', 'import'), academic('AC010', 'manual'), academic('AC-1A2B3C', 'register'), academic('A002')],
       accounts: [account('s1', 'acad2', 'scheduler', { linkCode: 'A002' })],
@@ -79,8 +79,8 @@ describe('People sync after a 7-file import', () => {
       newStaffCodes: NEW_STAFF,
       newGroupCodes: NEW_GROUPS,
     });
-    // A002 has a login, AC001 was never a teacher.csv code (unknown origin → kept).
-    expect(plan.removeAcademic.map((p) => p.code)).toEqual(['A001', 'A004', 'AC009']);
+    // A002 has a login → kept; all the others are not in the new teacher.csv → removed.
+    expect(plan.removeAcademic.map((p) => p.code)).toEqual(['A001', 'A004', 'AC001', 'AC009', 'AC010', 'AC-1A2B3C']);
   });
 
   it('keeps a ฝ่ายวิชาการ row whose code is still in the new teacher.csv', () => {
@@ -128,7 +128,7 @@ describe('People sync after a 7-file import', () => {
     });
     expect(summarizePlan(plan)).toMatchObject({
       students: { remove: 2, detach: 1, oldGroups: ['ACC-ปวช.1/1', 'ACC-ปวช.2/1'] },
-      academic: { remove: 1, codes: ['A001'] },
+      academic: { remove: 2, codes: ['A001', 'AC001'] },
     });
   });
 });
