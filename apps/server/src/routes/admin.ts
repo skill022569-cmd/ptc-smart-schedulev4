@@ -8,7 +8,7 @@ import { invalidateWorkspaceCache, loadContextFromDb } from '../services/schedul
 import { listPrivateData, PrivateDataSchema, savePrivateData } from '../services/staff-private.service';
 import { addSubject, NewSubjectSchema } from '../services/subjects.service';
 import { parseTeacherCsv, TeacherInput, upsertTeachers } from '../services/teachers.service';
-import { DirectoryInput, findPerson, importDirectory, linkAccount, listDirectory, listLinks, upsertPerson } from '../services/people.service';
+import { deletePerson, DirectoryInput, findPerson, importDirectory, linkAccount, listDirectory, listLinks, upsertPerson } from '../services/people.service';
 import { currentConsent, exportMyData, giveConsent, logPdpa, maskPhone, pdpaOverview, POLICY_VERSION, withdrawConsent } from '../services/pdpa.service';
 
 const ROLES = ['admin', 'scheduler', 'teacher', 'student'] as const;
@@ -189,12 +189,25 @@ export function registerAdminRoutes(router: Router, strParam: (v: string | strin
     }
   });
 
+  router.delete('/admin/directory/:code', async (req: Request, res: Response) => {
+    if (!(await adminOnly(req, res))) return;
+    try {
+      await deletePerson(strParam(req.params.code), req.user!.accountId);
+      res.json({ ok: true });
+    } catch (e) {
+      fail(res, e);
+    }
+  });
+
   router.post('/admin/directory/import', async (req: Request, res: Response) => {
     if (!(await adminOnly(req, res))) return;
-    const parsed = z.object({ kind: z.enum(['student', 'academic']), csv: z.string().max(2_000_000) }).safeParse(req.body);
+    // source 'import' = the people sheets of the 7-file import page (they follow the next import); else added by hand.
+    const parsed = z
+      .object({ kind: z.enum(['student', 'academic']), csv: z.string().max(2_000_000), source: z.enum(['import', 'manual']).optional().default('manual') })
+      .safeParse(req.body);
     if (!parsed.success) return void fail(res, new Error('ข้อมูลไม่ถูกต้อง'));
     try {
-      res.json(await importDirectory(parsed.data.kind, parsed.data.csv));
+      res.json(await importDirectory(parsed.data.kind, parsed.data.csv, parsed.data.source));
     } catch (e) {
       fail(res, e);
     }

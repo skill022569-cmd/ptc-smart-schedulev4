@@ -81,6 +81,8 @@ import {
 } from '../services/schedule-loader.service';
 import { applySegmentPlan, loadExceptionsFor, planJoin, planSplit, withPlan, type SegmentPlan } from '../services/segments.service';
 import { ensureLoginAccounts, RETIRED_USERNAMES } from '../services/accounts.service';
+import type { PeopleSyncSummary } from '../services/people-sync';
+import { previewPeopleSync } from '../services/people-sync.service';
 import { SCENARIOS_CATALOG_25 } from '../data/scenarios-catalog';
 
 /** Fictional ฝ่ายวิชาการ staff for the sample people list. */
@@ -553,12 +555,25 @@ export function createApiRouter(): Router {
     }
   });
 
-  router.post('/import/preview', (req: Request, res: Response) => {
+  router.post('/import/preview', async (req: Request, res: Response) => {
     const files = (req.body?.files ?? {}) as Dataset7Files;
     const mapping = req.body?.mapping as Dataset7ColumnMappingOverrides | undefined;
     const bundle = parseDataset7(files, mapping);
     const validation = validateDataset7(bundle);
-    res.json({ validation, defaultMapping: DEFAULT_COLUMN_MAPPING });
+    // Who the commit would remove / move out of a group / relink (students, ฝ่ายวิชาการ, accounts). Only when
+    // groups and teachers were read, since a missing file would look like "everyone leaves".
+    let people: PeopleSyncSummary | null = null;
+    if (bundle.studentGroups.length > 0 && bundle.teachers.length > 0) {
+      try {
+        people = await previewPeopleSync(
+          bundle.studentGroups.map((g) => g.groupCode),
+          bundle.teachers.map((t) => t.teacherCode),
+        );
+      } catch {
+        people = null;
+      }
+    }
+    res.json({ validation, people, defaultMapping: DEFAULT_COLUMN_MAPPING });
   });
 
   /** Add one-hour periods after the last one up to MAX_PERIOD (open on the same days), keeping every other row. */

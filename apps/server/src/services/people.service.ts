@@ -9,9 +9,10 @@ import type { RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import type { AccountRole } from '@ptc/shared';
 import { db, pool } from '../db/client';
-import { accounts, staff, studentGroups } from '../db/schema';
+import { accounts, auditLogs, staff, studentGroups } from '../db/schema';
 import { hashPassword } from '../lib/password';
 import { MIN_PASSWORD, RETIRED_USERNAMES, USERNAME_RULE } from './accounts.service';
+import { matchStaffCode, type PersonSource } from './people-sync';
 
 let ensured: Promise<unknown> | null = null;
 export const ensurePeopleTables = () =>
@@ -22,6 +23,7 @@ export const ensurePeopleTables = () =>
       full_name VARCHAR(150) NOT NULL,
       group_code VARCHAR(30) NULL,
       position VARCHAR(100) NULL,
+      source VARCHAR(10) NULL,
       updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     ) DEFAULT CHARSET=utf8mb4`),
     pool.query(`CREATE TABLE IF NOT EXISTS account_links (
@@ -41,10 +43,27 @@ export const ensurePeopleTables = () =>
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
       decided_at TIMESTAMP NULL
     ) DEFAULT CHARSET=utf8mb4`),
-  ]).catch((e) => {
-    ensured = null;
-    throw e;
-  }));
+  ])
+    .then(addSourceColumn)
+    .catch((e) => {
+      ensured = null;
+      throw e;
+    }));
+
+/**
+ * Where a directory row came from (import / manual / register), so a new 7-file import removes only what an
+ * earlier import brought in. Tables created before this column get it here (1060 = it is already there).
+ */
+async function addSourceColumn(): Promise<void> {
+  try {
+    await pool.query('ALTER TABLE people_directory ADD COLUMN source VARCHAR(10) NULL');
+  } catch (e) {
+    if ((e as { errno?: number }).errno !== 1060) throw e;
+  }
+}
+
+/** A row keeps the stronger source: a self-registration stays one, and an import never turns a hand-added row into an imported one. */
+const SOURCE_ON_UPDATE = `source = CASE WHEN source = 'register' THEN source WHEN source = 'manual' AND VALUES(source) = 'import' THEN source ELSE VALUES(source) END`;
 
 export type DirectoryKind = 'student' | 'academic';
 export interface DirectoryEntry {
@@ -82,7 +101,7 @@ export const DirectoryInput = z.object({
   position: z.string().trim().max(100).nullable().optional(),
 });
 
-export async function upsertPerson(input: z.infer<typeof DirectoryInput>): Promise<void> {
+export async function upsertPerson(input: z.infer<typeof DirectoryInput>, source: PersonSource = 'manual'): Promise<void> {
   await ensurePeopleTables();
   if (input.kind === 'student') {
     if (!input.groupCode) throw new Error('นักเรียนต้องมีกลุ่มเรียน');
@@ -90,10 +109,27 @@ export async function upsertPerson(input: z.infer<typeof DirectoryInput>): Promi
     if (!g) throw new Error('ไม่พบกลุ่มเรียนนี้');
   }
   await pool.query(
-    `INSERT INTO people_directory (code, kind, full_name, group_code, position) VALUES (?, ?, ?, ?, ?)
-     ON DUPLICATE KEY UPDATE kind = VALUES(kind), full_name = VALUES(full_name), group_code = VALUES(group_code), position = VALUES(position)`,
-    [input.code, input.kind, input.fullName, input.kind === 'student' ? input.groupCode : null, input.position ?? null],
+    `INSERT INTO people_directory (code, kind, full_name, group_code, position, source) VALUES (?, ?, ?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE kind = VALUES(kind), full_name = VALUES(full_name), group_code = VALUES(group_code), position = VALUES(position), ${SOURCE_ON_UPDATE}`,
+    [input.code, input.kind, input.fullName, input.kind === 'student' ? input.groupCode : null, input.position ?? null, source],
   );
+}
+
+/** Admin removes one student / ฝ่ายวิชาการ row; the row is kept in audit_logs. Accounts linked to the code stay. */
+export async function deletePerson(code: string, actorId: string): Promise<void> {
+  await ensurePeopleTables();
+  const [[row]] = await pool.query<RowDataPacket[]>('SELECT * FROM people_directory WHERE code = ?', [code]);
+  if (!row) throw new Error('ไม่พบรหัสนี้');
+  await pool.query('DELETE FROM people_directory WHERE code = ?', [code]);
+  await db.insert(auditLogs).values({
+    id: randomUUID(),
+    accountId: actorId.slice(0, 36),
+    action: 'delete_person',
+    entity: 'people_directory',
+    entityId: code.slice(0, 36),
+    beforeData: { ...toEntry(row), source: row.source ?? null },
+    afterData: null,
+  } as never);
 }
 
 /** A simple CSV (no quoted commas, as the sample files): `col(...names)` finds a header, `rows` are trimmed cells. */
@@ -110,7 +146,7 @@ export function csvTable(csv: string) {
  * Bulk add/update from a CSV (student_code|code, full_name, group_code | position). Every row is checked first;
  * nothing is written if any row is wrong, so a bad file cannot half-load.
  */
-export async function importDirectory(kind: DirectoryKind, csv: string): Promise<{ count: number }> {
+export async function importDirectory(kind: DirectoryKind, csv: string, source: PersonSource = 'manual'): Promise<{ count: number }> {
   await ensurePeopleTables();
   const { col, rows: lines } = csvTable(csv);
   const iCode = col('student_code', 'code', 'staff_code');
@@ -129,12 +165,12 @@ export async function importDirectory(kind: DirectoryKind, csv: string): Promise
     });
     if (!parsed.success) throw new Error(`แถว ${n + 2}: ${parsed.error.issues[0]?.message ?? 'ข้อมูลไม่ถูกต้อง'}`);
     if (kind === 'student' && !groups.has(parsed.data.groupCode ?? '')) throw new Error(`แถว ${n + 2}: ไม่พบกลุ่มเรียน ${parsed.data.groupCode}`);
-    return [parsed.data.code, kind, parsed.data.fullName, parsed.data.groupCode ?? null, parsed.data.position ?? null];
+    return [parsed.data.code, kind, parsed.data.fullName, parsed.data.groupCode ?? null, parsed.data.position ?? null, source];
   });
   for (let i = 0; i < rows.length; i += 500) {
     await pool.query(
-      `INSERT INTO people_directory (code, kind, full_name, group_code, position) VALUES ?
-       ON DUPLICATE KEY UPDATE kind = VALUES(kind), full_name = VALUES(full_name), group_code = VALUES(group_code), position = VALUES(position)`,
+      `INSERT INTO people_directory (code, kind, full_name, group_code, position, source) VALUES ?
+       ON DUPLICATE KEY UPDATE kind = VALUES(kind), full_name = VALUES(full_name), group_code = VALUES(group_code), position = VALUES(position), ${SOURCE_ON_UPDATE}`,
       [rows.slice(i, i + 500)],
     );
   }
@@ -172,8 +208,10 @@ export async function resolveLinks(acc: { id: string; role: string; staffId: str
     if (acc.studentId !== code) await db.update(accounts).set({ studentId: code }).where(eq(accounts.id, acc.id));
     return { staffId: null, studentId: code };
   }
-  const [s] = await db.select({ id: staff.id }).from(staff).where(eq(staff.employeeCode, code)).limit(1);
-  const staffId = s?.id ?? null;
+  // Same matching as the import sync (T001 → T01), so a login does not undo the link the import made.
+  const all = await db.select({ id: staff.id, code: staff.employeeCode }).from(staff);
+  const matched = matchStaffCode(code, all.map((s) => s.code));
+  const staffId = all.find((s) => s.code === matched)?.id ?? null;
   if (staffId !== acc.staffId) await db.update(accounts).set({ staffId }).where(eq(accounts.id, acc.id));
   return { staffId, studentId: null };
 }
@@ -250,10 +288,10 @@ export async function decideRegistration(id: string, approve: boolean, actorId: 
       const [s] = await db.select({ id: staff.id }).from(staff).where(eq(staff.employeeCode, code)).limit(1);
       staffId = s?.id ?? null;
     }
-    if (r.role === 'student') await upsertPerson({ code: code!, kind: 'student', fullName: String(r.full_name), groupCode: r.group_code });
+    if (r.role === 'student') await upsertPerson({ code: code!, kind: 'student', fullName: String(r.full_name), groupCode: r.group_code }, 'register');
     if (r.role === 'scheduler') {
       code = code || `AC-${accountId.slice(0, 6).toUpperCase()}`;
-      await upsertPerson({ code, kind: 'academic', fullName: String(r.full_name), position: 'ฝ่ายวิชาการ' });
+      await upsertPerson({ code, kind: 'academic', fullName: String(r.full_name), position: 'ฝ่ายวิชาการ' }, 'register');
     }
     await db.insert(accounts).values({
       id: accountId,

@@ -3,7 +3,7 @@ import { ArrowRight, GraduationCap, Search, UserRound, Users } from 'lucide-reac
 import type { AccountRole } from '@ptc/shared';
 import { StaffProfilePanel } from '../components/StaffProfilePanel';
 import { PageSkeleton } from '../components/PageSkeleton';
-import { api } from '../lib/api';
+import { api, onPeopleChanged } from '../lib/api';
 import type { ScheduleWorkspacePayload } from '../types/ui';
 
 const STAFF_TYPE_TH: Record<string, string> = { teacher: 'ครูผู้สอน', guest_lecturer: 'ครูพิเศษ', staff: 'บุคลากรสนับสนุน' };
@@ -34,8 +34,13 @@ export function StaffPage({
 
   const reload = (force = false) => api.scheduleLatest(profile, force).then(setData, (e) => setErr(e instanceof Error ? e.message : 'โหลดข้อมูลไม่สำเร็จ'));
   useEffect(() => {
-    void reload();
-    api.staffCards().then((r) => setCards(r.profiles), () => undefined);
+    const refresh = (force = false) => {
+      void reload(force);
+      api.staffCards().then((r) => setCards(r.profiles), () => undefined);
+    };
+    refresh();
+    // A new import / people edit (also in another tab) shows here at once.
+    return onPeopleChanged(() => refresh(true));
   }, [profile]);
 
   const rows = useMemo(() => {
@@ -331,7 +336,9 @@ function StudentDirectory({ groups }: { groups: ScheduleWorkspacePayload['contex
   const [group, setGroup] = useState('');
   const [q, setQ] = useState('');
   useEffect(() => {
-    api.directoryList('student').then((r) => setPeople(r.people), (e) => setErr(e instanceof Error ? e.message : String(e)));
+    const load = () => api.directoryList('student').then((r) => setPeople(r.people), (e) => setErr(e instanceof Error ? e.message : String(e)));
+    void load();
+    return onPeopleChanged(() => void load());
   }, []);
   if (err) return <div className="rounded-xl border border-rose-200 bg-white p-6 text-sm text-rose-700">{err}</div>;
   if (!people) return <PageSkeleton cards={1} />;
@@ -341,7 +348,8 @@ function StudentDirectory({ groups }: { groups: ScheduleWorkspacePayload['contex
   const needle = q.trim().toLowerCase();
   const shown = people.filter((p) => (!group || p.groupCode === group) && (!needle || `${p.code} ${p.fullName}`.toLowerCase().includes(needle)));
   const byGroup = new Map<string, typeof shown>();
-  for (const p of shown) byGroup.set(p.groupCode ?? '-', [...(byGroup.get(p.groupCode ?? '-') ?? []), p]);
+  const NO_GROUP = 'ไม่มีกลุ่มเรียน';
+  for (const p of shown) byGroup.set(p.groupCode ?? NO_GROUP, [...(byGroup.get(p.groupCode ?? NO_GROUP) ?? []), p]);
 
   return (
     <div className="space-y-4">
@@ -371,7 +379,9 @@ function StudentDirectory({ groups }: { groups: ScheduleWorkspacePayload['contex
             <section key={code} className="rounded-xl border border-slate-200 bg-white">
               <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5">
                 <h2 className="font-bold text-slate-900">{code}</h2>
-                <span className="text-xs text-slate-500">{list.length} คน · ครูที่ปรึกษา {advisorOf.get(code) ? 'มีแล้ว' : 'ยังไม่กำหนด'}</span>
+                <span className="text-xs text-slate-500">
+                  {list.length} คน{code === NO_GROUP ? ' · กลุ่มเรียนเดิมไม่มีในข้อมูลที่นำเข้าล่าสุด' : ` · ครูที่ปรึกษา ${advisorOf.get(code) ? 'มีแล้ว' : 'ยังไม่กำหนด'}`}
+                </span>
               </div>
               <ol className="max-h-72 divide-y divide-slate-100 overflow-y-auto text-sm">
                 {list.map((p, i) => (
