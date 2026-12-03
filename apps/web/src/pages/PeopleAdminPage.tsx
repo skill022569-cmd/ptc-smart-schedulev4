@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BookOpenCheck, Check, FileLock2, FileUp, GraduationCap, History, KeyRound, Pencil, Plus, Search, ShieldCheck, UserCheck, UserPlus, Users, X } from 'lucide-react';
+import { BookOpenCheck, Check, FileLock2, FileUp, GraduationCap, History, KeyRound, Pencil, Plus, Search, ShieldCheck, Trash2, UserCheck, UserPlus, Users, X } from 'lucide-react';
 import type { AccountRole } from '@ptc/shared';
 import { PageSkeleton } from '../components/PageSkeleton';
 import {
   api,
+  onPeopleChanged,
   type AccountView,
   type ActivityRow,
   type AdminStaff,
@@ -127,8 +128,13 @@ function PeoplePanel({ kind }: { kind: Kind }) {
     }
   };
   useEffect(() => {
-    void load();
-    if (kind === 'student') api.registerOptions().then((o) => setGroups(o.groups), () => undefined);
+    const refresh = () => {
+      void load();
+      if (kind === 'student') api.registerOptions().then((o) => setGroups(o.groups), () => undefined);
+    };
+    refresh();
+    // An import (here or in another tab) changes the lists: show them at once, no page refresh.
+    return onPeopleChanged(refresh);
   }, [kind]);
 
   const shown = useMemo(() => {
@@ -179,9 +185,21 @@ function PeoplePanel({ kind }: { kind: Kind }) {
       (e) => setErr(errText(e)),
     );
   };
+  const remove = (r: Row) => {
+    if (!window.confirm(`ลบ ${r.code} ${r.name} ออกจากรายชื่อ${t.title}? (บันทึกไว้ใน Log ระบบ · บัญชีผู้ใช้ที่ผูกไว้ยังอยู่)`)) return;
+    void run(async () => {
+      await api.deleteDirectoryPerson(r.code);
+      return `ลบ ${r.code} ${r.name} แล้ว`;
+    });
+  };
   const importCsv = (csv: string, what: string) =>
     run(async () => {
-      if (kind !== 'teacher') return `${what}: ${(await api.importDirectory(kind, csv)).count.toLocaleString('th-TH')} รายการ`;
+      // A student list file follows the groups of the 7-file data (a student whose group leaves is removed
+      // on the next import unless an account uses them); ฝ่ายวิชาการ lists are not part of that data.
+      if (kind !== 'teacher') {
+        const source = kind === 'student' ? 'import' : 'manual';
+        return `${what}: ${(await api.importDirectory(kind, csv, source)).count.toLocaleString('th-TH')} รายการ`;
+      }
       const r = await api.importTeachers(csv);
       return `${what}: เพิ่มครูใหม่ ${r.added} คน · ปรับข้อมูลครูเดิม ${r.updated} คน`;
     });
@@ -283,14 +301,25 @@ function PeoplePanel({ kind }: { kind: Kind }) {
                 <tr key={r.code} className="border-t border-slate-100 transition-colors hover:bg-indigo-50/40">
                   <td className="px-3 py-2 font-mono text-xs text-slate-500">{r.code}</td>
                   <td className="px-3 py-2 font-medium text-slate-900">{r.name}</td>
-                  <td className="px-3 py-2 text-slate-600">{kind === 'student' ? r.groupCode : [r.position, r.department].filter(Boolean).join(' · ') || '—'}</td>
+                  <td className="px-3 py-2 text-slate-600">
+                    {kind === 'student'
+                      ? (r.groupCode ?? <span className="rounded bg-amber-50 px-1.5 py-0.5 text-xs text-amber-800" title="กลุ่มเรียนเดิมไม่มีในข้อมูลที่นำเข้าล่าสุด — แก้ไขเพื่อเลือกกลุ่มใหม่">ไม่มีกลุ่มเรียน</span>)
+                      : [r.position, r.department].filter(Boolean).join(' · ') || '—'}
+                  </td>
                   <td className="px-3 py-2 tabular-nums text-slate-700">{p?.phone || '—'}</td>
                   <td className="px-3 py-2 text-slate-600">{thDate(p?.startDate ?? '')}</td>
                   <td className="px-3 py-2 text-slate-600">{p?.emergencyName || '—'}</td>
                   <td className="px-3 py-2 text-right">
-                    <button type="button" onClick={() => open(r)} className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium hover:bg-slate-50">
-                      <Pencil className="h-3.5 w-3.5" /> แก้ไข
-                    </button>
+                    <span className="inline-flex gap-1">
+                      <button type="button" onClick={() => open(r)} className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium hover:bg-slate-50">
+                        <Pencil className="h-3.5 w-3.5" /> แก้ไข
+                      </button>
+                      {kind !== 'teacher' && (
+                        <button type="button" disabled={busy} onClick={() => remove(r)} title="ลบออกจากรายชื่อ" className="inline-flex items-center rounded-md border border-rose-200 px-2 py-1 text-xs text-rose-700 hover:bg-rose-50 disabled:opacity-50">
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </span>
                   </td>
                 </tr>
               );
@@ -406,6 +435,7 @@ function RegistrationsPanel() {
   const load = () => api.adminRegistrations().then((r) => setList(r.registrations), (e) => setErr(errText(e)));
   useEffect(() => {
     void load();
+    return onPeopleChanged(() => void load());
   }, []);
   if (!list) return err ? <Alert tone="err">{err}</Alert> : <PageSkeleton cards={1} />;
   const decide = async (r: Registration, approve: boolean) => {
@@ -484,6 +514,8 @@ const LOG_TH: Record<string, string> = {
   logout: 'ออกจากระบบ',
   register_request: 'ส่งคำขอลงทะเบียน',
   create_account: 'สร้างบัญชี',
+  people_sync_import: 'ปรับรายชื่อนักเรียน/ฝ่ายวิชาการ/บัญชีตามข้อมูลที่นำเข้า',
+  delete_person: 'ลบข้อมูลนักเรียน/ฝ่ายวิชาการ',
   reset_password: 'ตั้งรหัสผ่านใหม่',
   change_own_password: 'เปลี่ยนรหัสผ่านตนเอง',
   add_subject: 'เพิ่มรายวิชา',
@@ -516,6 +548,7 @@ const ROUTE_TH: Array<[RegExp, string]> = [
   [/^POST \/rooms/, 'เพิ่มห้อง'],
   [/^POST \/subjects/, 'เพิ่มรายวิชา'],
   [/^POST \/versions\/:id\/publish/, 'เผยแพร่ตาราง'],
+  [/^DELETE \/admin\/directory/, 'ลบข้อมูลนักเรียน/ฝ่ายวิชาการ'],
   [/^(PUT|POST) \/admin\/directory/, 'แก้ไขข้อมูลนักเรียน/ฝ่ายวิชาการ'],
   [/^PUT \/admin\/people/, 'แก้ไขข้อมูลครู'],
   [/^POST \/admin\/accounts/, 'จัดการบัญชีผู้ใช้'],
@@ -623,6 +656,7 @@ function AccountsPanel() {
     );
   useEffect(() => {
     void load();
+    return onPeopleChanged(() => void load());
   }, []);
   if (!accounts) return err ? <div className="anim-alert rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{err}</div> : <PageSkeleton cards={1} />;
 

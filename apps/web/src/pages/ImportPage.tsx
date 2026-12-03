@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AlertCircle, Bot, CheckCircle2, Database, Download, FileSpreadsheet, FileText, Play, RefreshCw, Upload } from 'lucide-react';
-import { api } from '../lib/api';
+import { api, type PeopleSyncSummary } from '../lib/api';
 import type { Dataset7ValidationResult, RunResponse } from '../types/ui';
 
 /** Fixed seed and rounds: the same data always gives the same timetable (requirement 1.4). */
@@ -20,6 +20,42 @@ const FILE_TH: Record<string, { name: string; detail: string }> = {
 };
 
 /** Save a CSV with a BOM so Excel shows Thai correctly. */
+const rowCount = (csv: string | undefined) => (csv ? csv.trim().split(/\r?\n/).length - 1 : 0);
+const th = (n: number) => n.toLocaleString('th-TH');
+const firstFew = (list: string[], n = 6) => (list.length > n ? `${list.slice(0, n).join(', ')} และอีก ${th(list.length - n)}` : list.join(', '));
+
+/** Before the commit: how the student / ฝ่ายวิชาการ lists and the accounts will change. */
+function PeopleImpact({ impact, people }: { impact: PeopleSyncSummary; people: { student?: string; academic?: string } }) {
+  const { students, academic, accounts } = impact;
+  return (
+    <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-800">
+      <div className="font-semibold">เมื่อกดนำเข้า รายชื่อบุคคลในระบบจะเปลี่ยนตามข้อมูลชุดนี้</div>
+      <ul className="mt-1 list-disc space-y-0.5 pl-5">
+        <li>
+          นักเรียน: ลบ {th(students.remove)} คน
+          {students.detach > 0 && <> · ย้ายไป "ไม่มีกลุ่มเรียน" {th(students.detach)} คน (มีบัญชีผู้ใช้ หรือเพิ่ม/ลงทะเบียนเอง)</>}
+          {students.oldGroups.length > 0 && <span className="text-slate-600"> — กลุ่มเรียนเดิมที่ไม่มีในชุดใหม่: {firstFew(students.oldGroups)}</span>}
+          {students.remove + students.detach === 0 && ' (ไม่มีนักเรียนที่อยู่ในกลุ่มเรียนที่หายไป)'}
+        </li>
+        {people.student && <li>เพิ่ม/ปรับนักเรียนจากไฟล์ที่เลือก {th(rowCount(people.student))} คน</li>}
+        <li>
+          ฝ่ายวิชาการ: ลบ {th(academic.remove)} คน{academic.codes.length > 0 && ` (${firstFew(academic.codes)})`} · เหลือเฉพาะรายชื่อที่มีในไฟล์ที่นำเข้า
+        </li>
+        {people.academic && <li>เพิ่ม/ปรับฝ่ายวิชาการจากไฟล์ที่เลือก {th(rowCount(people.academic))} คน</li>}
+        <li>
+          บัญชีผู้ใช้: ผูกกับครูชุดใหม่ {th(accounts.linked)} บัญชี
+          {accounts.unlinked > 0 && <> · ไม่พบครูรหัสตรงกัน {th(accounts.unlinked)} บัญชี ({firstFew(accounts.unlinkedUsernames)})</>} · ไม่สร้างบัญชีหรือรหัสผ่านใหม่
+          {accounts.changes.length > 0 && (
+            <span className="block text-xs text-slate-600">
+              {firstFew(accounts.changes.map((c) => `${c.username}: ${c.from ?? '—'} → ${c.to ?? '—'}`), 8)}
+            </span>
+          )}
+        </li>
+      </ul>
+    </div>
+  );
+}
+
 const saveCsv = (name: string, text: string) => {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['\uFEFF', text], { type: 'text/csv;charset=utf-8' }));
@@ -35,12 +71,15 @@ export function ImportPage({ profile, onCommitted }: { profile: string; onCommit
   const [run, setRun] = useState<RunResponse | null>(null);
   const [running, setRunning] = useState(false);
   const [validation, setValidation] = useState<Dataset7ValidationResult | null>(null);
+  /** What the commit would do to the people lists (from the Data Check). */
+  const [impact, setImpact] = useState<PeopleSyncSummary | null>(null);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   /** The data now in the system (what the 7 boxes download when no file is loaded). */
   const [current, setCurrent] = useState<{ files: Record<string, string>; people: { student: string; academic: string } } | null>(null);
+  const loadCurrent = () => api.importCurrent().then(setCurrent, () => setCurrent(null));
   useEffect(() => {
-    api.importCurrent().then(setCurrent, () => setCurrent(null));
+    void loadCurrent();
   }, []);
   const [busy, setBusy] = useState('');
   /** Run a download, showing which one is in progress and any error. */
@@ -72,6 +111,7 @@ export function ImportPage({ profile, onCommitted }: { profile: string; onCommit
       setPeople({ ...people, ...res.people });
       const prev = await api.importPreview(merged);
       setValidation(prev.validation);
+      setImpact(prev.people);
       const found = Object.keys(res.files).length;
       setStatus(`อ่าน ${file.name} แล้ว ได้ข้อมูล ${found}/7 ชุด${res.ignored.length ? ` (ข้ามชีต: ${res.ignored.join(', ')})` : ''} — ตรวจผลด้านล่างก่อนกดนำเข้า`);
     } catch (e) {
@@ -122,6 +162,7 @@ export function ImportPage({ profile, onCommitted }: { profile: string; onCommit
     try {
       const res = await api.importPreview(files);
       setValidation(res.validation);
+      setImpact(res.people);
       setStatus('');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -133,20 +174,30 @@ export function ImportPage({ profile, onCommitted }: { profile: string; onCommit
     setStatus('กำลังบันทึกข้อมูล 7 ไฟล์ลงฐานข้อมูล TiDB...');
     setError('');
     try {
-      await api.importCommit(files, undefined, false);
-      // Students and the academic office (optional workbook sheets) go to the people directory.
+      const committed = await api.importCommit(files, undefined, false);
+      // Students and the academic office (optional workbook sheets) go to the people directory, marked as
+      // imported so the next import replaces them.
       const loaded: string[] = [];
+      const p = committed.people;
+      if (p) {
+        loaded.push(
+          `ปรับรายชื่อตามข้อมูลใหม่: ลบนักเรียน ${th(p.students.remove)} คน${p.students.detach ? ` · ย้ายไป "ไม่มีกลุ่มเรียน" ${th(p.students.detach)} คน` : ''} · ลบฝ่ายวิชาการ ${th(p.academic.remove)} คน · บัญชีผูกกับครูชุดใหม่ ${th(p.accounts.linked)} บัญชี${p.accounts.unlinked ? ` (ไม่พบครู ${th(p.accounts.unlinked)} บัญชี)` : ''}`,
+        );
+      }
+      if (committed.peopleError) loaded.push(`ปรับรายชื่อบุคคลไม่สำเร็จ: ${committed.peopleError}`);
       for (const kind of ['student', 'academic'] as const) {
         const csv = people[kind];
         if (!csv) continue;
         try {
-          const r = await api.importDirectory(kind, csv);
-          loaded.push(`${kind === 'student' ? 'นักเรียน' : 'ฝ่ายวิชาการ'} ${r.count.toLocaleString('th-TH')} คน`);
+          const r = await api.importDirectory(kind, csv, 'import');
+          loaded.push(`รายชื่อ${kind === 'student' ? 'นักเรียน' : 'ฝ่ายวิชาการ'}จากไฟล์ ${r.count.toLocaleString('th-TH')} คน`);
         } catch (e) {
           loaded.push(`${kind === 'student' ? 'นักเรียน' : 'ฝ่ายวิชาการ'}: ${e instanceof Error ? e.message : String(e)}`);
         }
       }
-      setStatus(`นำเข้าข้อมูลสำเร็จ${loaded.length ? ` · รายชื่อ${loaded.join(' · ')}` : ''} — กด "เริ่มจัดตาราง" ด้านล่างได้เลย`);
+      setStatus(`นำเข้าข้อมูลสำเร็จ${loaded.length ? ` · ${loaded.join(' · ')}` : ''} — กด "เริ่มจัดตาราง" ด้านล่างได้เลย`);
+      setImpact(null);
+      void loadCurrent();
       onCommitted();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -297,6 +348,8 @@ export function ImportPage({ profile, onCommitted }: { profile: string; onCommit
         })}
       </div>
 
+      {validation?.valid && impact && <PeopleImpact impact={impact} people={people} />}
+
       <div className="flex flex-wrap gap-3">
         <button onClick={() => void runPreview()} className="rounded-lg bg-indigo-700 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-800">
           ตรวจสอบ Data Check
@@ -335,9 +388,9 @@ export function ImportPage({ profile, onCommitted }: { profile: string; onCommit
           ) : (
             <div className="space-y-2">
               {validation.issues.map((iss, idx) => (
-                <div key={idx} className={`rounded-lg border p-3 text-sm ${iss.severity === 'error' ? 'border-red-200 bg-red-50/70' : 'border-amber-200 bg-amber-50/70'}`}>
+                <div key={idx} className={`rounded-lg border p-3 text-sm ${iss.severity === 'error' ? 'border-red-200 bg-red-50/70' : 'border-slate-200 bg-slate-50'}`}>
                   <div className="flex items-center gap-2 font-semibold">
-                    <AlertCircle className={`h-4 w-4 ${iss.severity === 'error' ? 'text-red-600' : 'text-amber-600'}`} />
+                    <AlertCircle className={`h-4 w-4 ${iss.severity === 'error' ? 'text-red-600' : 'text-slate-500'}`} />
                     <span>[{iss.code}] {FILE_TH[iss.file]?.name ?? iss.file} ({iss.file}.csv) {iss.row ? `แถว ${iss.row}` : ''}</span>
                   </div>
                   <div className="mt-1 text-slate-800">{iss.message}</div>

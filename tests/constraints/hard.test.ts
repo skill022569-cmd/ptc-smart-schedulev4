@@ -438,8 +438,9 @@ describe('H22 HOMEROOM_REQUIRED', () => {
     expect(ev(w, 'H22')).toEqual([]);
   });
 
-  it('fails for a group whose homeroom is missing or still in the tray', () => {
-    expect(keysOf(ev(world().only('O_TH_G1', 'O_TH_G2'), 'H22'))).toEqual(['H22.missing', 'H22.missing']);
+  it('fails for a group whose homeroom is still in the tray; asks nothing of data without a homeroom', () => {
+    // The data has no homeroom subject: nothing is required (the system never adds one itself).
+    expect(ev(world().only('O_TH_G1', 'O_TH_G2'), 'H22')).toEqual([]);
     const tray = withHomeroom(world().only('O_TH_G1')).place({ id: 'hr', offering: 'O_HR_G1', status: 'unplaced_tray', day: null, start: null });
     expect(ev(tray, 'H22')).toMatchObject([{ messageKey: 'H22.missing', resourceId: 'G1' }]);
   });

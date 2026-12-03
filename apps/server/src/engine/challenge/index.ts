@@ -1,5 +1,7 @@
 import {
   evaluateSchedule,
+  isHomeroomSubject,
+  singlePracticeSplit,
   renderMessageTh,
   type ChallengeRule,
   type ConstraintCode,
@@ -10,6 +12,8 @@ import {
   type ScheduleItem,
   type SlotRef,
 } from '@ptc/shared';
+
+export { builtinSchedulingRules } from './builtin';
 
 export interface ChallengeImpactReport {
   modifiedCtx: ScheduleEvaluationContext;
@@ -67,14 +71,156 @@ function expandSlots(params: Record<string, unknown>): SlotRef[] {
   return out;
 }
 
+/** Contexts that already carry the active rules (applying twice would duplicate fixed blocks). */
+const rulesApplied = new WeakSet<ScheduleEvaluationContext>();
+
+export function hasChallengeRulesApplied(ctx: ScheduleEvaluationContext): boolean {
+  return rulesApplied.has(ctx);
+}
+
+/**
+ * Merge offerings of the same subject taught by the same teacher(s) to several groups into one
+ * combined offering (the groups study together), limited to the targeted teachers/subjects.
+ */
+function combineSameSubject(
+  next: ScheduleEvaluationContext,
+  target: Record<string, unknown>,
+  params: Record<string, unknown>,
+): void {
+  const staffKeys = new Set(asStringArray(target.staff_ids ?? target.staffIds));
+  const subjectKeys = new Set(asStringArray(target.subject_ids ?? target.subjectIds));
+  const onlyGroups = new Set(asStringArray(params.group_ids ?? params.groupIds));
+  const staffMatch = new Set(
+    next.staff.filter((s) => staffKeys.has(s.id) || staffKeys.has(s.employeeCode)).map((s) => s.id),
+  );
+  const subjectMatch = new Set(
+    next.subjects.filter((s) => subjectKeys.has(s.id) || subjectKeys.has(s.subjectCode)).map((s) => s.id),
+  );
+  const groupMatch = new Set(
+    next.studentGroups.filter((g) => onlyGroups.has(g.id) || onlyGroups.has(g.groupCode)).map((g) => g.id),
+  );
+  const teachersOf = new Map<string, string[]>();
+  for (const ot of next.offeringTeachers) {
+    if (ot.role === 'co' || ot.subgroupCode) continue;
+    teachersOf.set(ot.offeringId, [...(teachersOf.get(ot.offeringId) ?? []), ot.staffId]);
+  }
+  const groupsOf = new Map<string, string[]>();
+  for (const og of next.offeringGroups) groupsOf.set(og.offeringId, [...(groupsOf.get(og.offeringId) ?? []), og.groupId]);
+  // Offerings without assigned teachers (competition register.csv has none) use teach.csv eligibility.
+  const eligibleFor = (subjectId: string, groupIds: readonly string[]): string[] =>
+    [
+      ...new Set(
+        next.eligibilities
+          .filter((e) => e.subjectId === subjectId && (e.groupId == null || groupIds.includes(e.groupId)))
+          .map((e) => e.staffId),
+      ),
+    ];
+
+  const subjectById = new Map(next.subjects.map((s) => [s.id, s]));
+  const buckets = new Map<string, string[]>();
+  for (const o of next.offerings) {
+    if (o.termId !== next.term.id || o.offeringType === 'split' || o.offeringType === 'elective_section') continue;
+    // Homeroom stays per group: each class meets its advisor on its own.
+    if (isHomeroomSubject(subjectById.get(o.subjectId))) continue;
+    const assigned = teachersOf.get(o.id) ?? [];
+    const teachers = [...(assigned.length > 0 ? assigned : eligibleFor(o.subjectId, groupsOf.get(o.id) ?? []))].sort();
+    if (teachers.length === 0) continue;
+    if (!target.all && staffKeys.size > 0 && !teachers.some((t) => staffMatch.has(t))) continue;
+    if (!target.all && subjectKeys.size > 0 && !subjectMatch.has(o.subjectId)) continue;
+    if (groupMatch.size > 0 && !(groupsOf.get(o.id) ?? []).every((g) => groupMatch.has(g))) continue;
+    const key = [o.subjectId, teachers.join('+'), o.periodsPerWeek, JSON.stringify(o.splitPattern ?? [])].join('|');
+    buckets.set(key, [...(buckets.get(key) ?? []), o.id]);
+  }
+
+  const removed = new Set<string>();
+  for (const ids of buckets.values()) {
+    if (ids.length < 2) continue;
+    const [keep, ...rest] = [...ids].sort();
+    const kept = next.offerings.find((o) => o.id === keep)!;
+    kept.offeringType = 'combined';
+    const have = new Set(groupsOf.get(keep!) ?? []);
+    for (const id of rest) {
+      for (const g of groupsOf.get(id) ?? []) {
+        if (have.has(g)) continue;
+        have.add(g);
+        next.offeringGroups.push({ offeringId: keep!, groupId: g });
+      }
+      removed.add(id);
+    }
+  }
+  if (removed.size === 0) return;
+  next.offerings = next.offerings.filter((o) => !removed.has(o.id));
+  next.offeringGroups = next.offeringGroups.filter((og) => !removed.has(og.offeringId));
+  next.offeringTeachers = next.offeringTeachers.filter((ot) => !removed.has(ot.offeringId));
+  const droppedItems = new Set(next.items.filter((i) => removed.has(i.offeringId)).map((i) => i.id));
+  if (droppedItems.size > 0) {
+    next.items = next.items.filter((i) => !droppedItems.has(i.id));
+    next.itemTeachers = next.itemTeachers.filter((it) => !droppedItems.has(it.itemId));
+  }
+}
+
+/**
+ * Teachers who must teach more periods than they have free slots: their load counts every offering they are the
+ * only possible teacher of (assigned, else teach.csv eligibility); free slots are the open teaching slots minus
+ * the common lunch period and their unavailable slots.
+ */
+export function overloadedTeachers(ctx: ScheduleEvaluationContext): Array<{ staffId: string; code: string; load: number; free: number }> {
+  const periods = [...new Set(ctx.timeSlots.map((s) => s.period))];
+  const days = [...new Set(ctx.timeSlots.flatMap((s) => s.openDays ?? []))];
+  const lunches = new Set(ctx.studentGroups.map((g) => g.lunchPeriod).filter((p): p is number => p != null));
+  const commonLunch = lunches.size === 1 && ctx.studentGroups.length > 0 ? [...lunches][0]! : null;
+  const teachersOf = new Map<string, Set<string>>();
+  for (const ot of ctx.offeringTeachers) {
+    if (ot.role === 'co' || ot.subgroupCode) continue;
+    teachersOf.set(ot.offeringId, (teachersOf.get(ot.offeringId) ?? new Set()).add(ot.staffId));
+  }
+  const groupsOf = new Map<string, string[]>();
+  for (const og of ctx.offeringGroups) groupsOf.set(og.offeringId, [...(groupsOf.get(og.offeringId) ?? []), og.groupId]);
+  const load = new Map<string, number>();
+  for (const o of ctx.offerings) {
+    if (o.termId !== ctx.term.id || o.offeringType === 'split' || o.offeringType === 'elective_section') continue;
+    let teachers = teachersOf.get(o.id);
+    if (!teachers?.size) {
+      const gs = groupsOf.get(o.id) ?? [];
+      teachers = new Set(
+        ctx.eligibilities.filter((e) => e.subjectId === o.subjectId && (e.groupId == null || gs.includes(e.groupId))).map((e) => e.staffId),
+      );
+    }
+    if (teachers.size !== 1) continue;
+    const [t] = [...teachers];
+    load.set(t!, (load.get(t!) ?? 0) + o.periodsPerWeek);
+  }
+  const out: Array<{ staffId: string; code: string; load: number; free: number }> = [];
+  for (const st of ctx.staff) {
+    const l = load.get(st.id) ?? 0;
+    if (l === 0) continue;
+    const blocked = new Set((st.unavailableSlots ?? []).map((s) => `${s.day}:${s.period}`));
+    const allowed = st.availableSlots?.length ? new Set(st.availableSlots.map((s) => `${s.day}:${s.period}`)) : null;
+    let free = 0;
+    for (const d of days) {
+      if (st.dayOff === d) continue;
+      for (const p of periods) {
+        if (p === commonLunch) continue;
+        const k = `${d}:${p}`;
+        if (blocked.has(k) || (allowed && !allowed.has(k))) continue;
+        free++;
+      }
+    }
+    if (l > free) out.push({ staffId: st.id, code: st.employeeCode, load: l, free });
+  }
+  return out;
+}
+
 /**
  * Clone `ctx` and apply active `challenge_rules` (all 4 Lucky Challenge categories)
- * without mutating the caller's context.
+ * without mutating the caller's context. A context that already carries the rules
+ * (see `hasChallengeRulesApplied`) is returned unchanged.
  */
 export function applyChallengeRules(
   ctx: ScheduleEvaluationContext,
   rules: readonly ChallengeRule[],
 ): ScheduleEvaluationContext {
+  if (rulesApplied.has(ctx)) return ctx;
   const active = rules.filter((r) => r.isActive !== false);
   const next: ScheduleEvaluationContext = {
     ...ctx,
@@ -96,6 +242,8 @@ export function applyChallengeRules(
     offeringTeachers: ctx.offeringTeachers.map((ot) => ({ ...ot })),
     fixedBlocks: ctx.fixedBlocks.map((fb) => ({ ...fb })),
     overrides: { ...(ctx.overrides ?? {}) },
+    items: [...ctx.items],
+    itemTeachers: [...ctx.itemTeachers],
   };
 
   const setOverride = (code: ConstraintCode, o: ConstraintOverride) => {
@@ -299,6 +447,47 @@ export function applyChallengeRules(
         setOverride('H14', { mode, params: { max: maxCons } });
         break;
       }
+      case 'practice_daily_max': {
+        const days = asNumberArray(params.days);
+        const byPeriods = params.max_periods != null || params.maxPeriods != null;
+        const raw = Number(byPeriods ? (params.max_periods ?? params.maxPeriods) : (params.max_subjects ?? params.maxSubjects ?? 1));
+        const max = Number.isFinite(raw) && raw >= 0 ? raw : 1;
+        setOverride('H24', {
+          mode,
+          params: {
+            days,
+            unit: byPeriods ? 'periods' : 'subjects',
+            ...(byPeriods ? { maxPeriods: max } : { maxSubjects: max }),
+            excludeActivities: params.include_activities !== true,
+          },
+        });
+        // Theory + practice subjects get one block of all theory + 1 practice period, so they can still
+        // be taught on a day that allows a single practice period.
+        if (params.single_practice_split === true) {
+          const subjectById = new Map(next.subjects.map((s) => [s.id, s]));
+          for (const o of next.offerings) {
+            const s = subjectById.get(o.subjectId);
+            if (!s || s.mustBeConsecutive || o.offeringType === 'split' || o.offeringType === 'elective_section') continue;
+            const theory = s.theoryHours ?? 0;
+            const practice = s.practiceHours ?? 0;
+            if (theory + practice !== o.periodsPerWeek) continue;
+            const current = o.splitPattern?.length ? o.splitPattern : [o.periodsPerWeek];
+            const nextSplit = singlePracticeSplit(theory, practice, current);
+            if (nextSplit.join(',') !== current.join(',')) o.splitPattern = nextSplit;
+          }
+        }
+        break;
+      }
+      case 'combine_same_subject': {
+        combineSameSubject(next, target, params);
+        break;
+      }
+      case 'combine_overloaded': {
+        // Only teachers who cannot fit their own load: their same-subject classes study together (one room).
+        const over = overloadedTeachers(next);
+        if (over.length > 0) combineSameSubject(next, { staff_ids: over.map((o) => o.staffId) }, params);
+        break;
+      }
       case 'team_teaching': {
         const oIds = new Set(asStringArray(target.offering_ids ?? target.offeringIds));
         const coStaff = asStringArray(params.staff_ids ?? params.staffIds);
@@ -317,6 +506,7 @@ export function applyChallengeRules(
     }
   }
 
+  rulesApplied.add(next);
   return next;
 }
 

@@ -267,11 +267,11 @@ describe('scenarios/Q01.json', () => {
     expect(t.course_offerings.some((o) => o.offeringType === 'split')).toBe(true);
   });
 
-  it('ships competition & default constraint profiles covering H01–H23 and S01–S13', () => {
+  it('ships competition & default constraint profiles covering H01–H24 and S01–S13', () => {
     const cc = q01.data.tables.constraint_configs;
     for (const profile of ['competition', 'default']) {
       const codes = cc.filter((c) => c.profileName === profile).map((c) => c.code);
-      expect(codes).toHaveLength(36);
+      expect(codes).toHaveLength(37);
     }
     const competition = new Map(cc.filter((c) => c.profileName === 'competition').map((c) => [c.code, c]));
     expect(competition.get('H14')).toMatchObject({ mode: 'hard', params: { maxConsecutive: 3 } });
@@ -323,7 +323,7 @@ describe('scenarios/Q21.json', () => {
     expect(t.course_offerings.some((o) => o.offeringType === 'combined')).toBe(true);
     expect(t.subgroups.length).toBeGreaterThan(0);
     expect(t.accounts).toHaveLength(5);
-    expect(t.constraint_configs).toHaveLength(72);
+    expect(t.constraint_configs).toHaveLength(74);
     // Every group has one homeroom offering taught by its advisor.
     const hr = t.subjects.find((s) => s.subjectCode === 'ACT-HR')!;
     for (const g of t.student_groups) {
@@ -482,8 +482,8 @@ describe('parseDataset7', () => {
     };
     const withoutOverride = parseDataset7(files);
     const missing = issuesOf(withoutOverride.parseIssues, 'MISSING_COLUMN');
-    // room: only room_code is required (official room.csv has no capacity column)
-    expect(missing.map((i) => i.file).sort()).toEqual(['room', 'student_group', 'student_group']);
+    // room & student_group: only code columns are required (competition CSVs omit capacity & student_count)
+    expect(missing.map((i) => i.file).sort()).toEqual(['room', 'student_group']);
     expectThaiIssue(missing[0]);
 
     const overrides = {
@@ -689,17 +689,20 @@ describe('validateDataset7', () => {
     });
   });
 
-  it('warns TEACHER_OVERLOAD_RISK when a sole eligible teacher exceeds max weekly periods', () => {
+  it('warns TEACHER_OVERLOAD_RISK when a sole eligible teacher exceeds max weekly periods even with combined classes', () => {
     const base = cleanEnglishFiles();
     const groups = Array.from({ length: 8 }, (_, i) => `H${i + 1},Group ${i + 1},30,ปวช.,`);
-    const files = {
+    const filesWith = (max: number) => ({
       ...base,
       student_group: csv('group_code,group_name,student_count,level,unavailable_slots', ...groups),
       register: csv('subject_code,group_code', ...groups.map((_, i) => `S2,H${i + 1}`)), // 8 × 4 = 32 periods
-      teacher: csv('teacher_code,full_name,max_weekly_periods', 'T1,ครูหนึ่ง,', 'T2,ครูสอง,24', 'T3,ครูสาม,'),
+      teacher: csv('teacher_code,full_name,max_weekly_periods', 'T1,ครูหนึ่ง,', `T2,ครูสอง,${max}`, 'T3,ครูสาม,'),
       room: csv('room_code,capacity,room_type', 'R101,40,theory', 'LAB1,40,lab_com'),
-    };
-    const result = validateDataset7(parseDataset7(files));
+    });
+    // 32 periods > 24, but the 8 classes of one subject can study together (4 periods): the scheduler handles it.
+    expect(issuesOf(validateDataset7(parseDataset7(filesWith(24))).issues, 'TEACHER_OVERLOAD_RISK')).toEqual([]);
+    // Even combined (4 periods) the teacher has only 3: warn.
+    const result = validateDataset7(parseDataset7(filesWith(3)));
     const overload = issuesOf(result.issues, 'TEACHER_OVERLOAD_RISK');
     expect(overload).toHaveLength(1);
     expectThaiIssue(overload[0]);

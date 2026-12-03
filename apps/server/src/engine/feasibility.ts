@@ -1,6 +1,9 @@
 import {
   DEFAULT_EVENING_START_PERIOD,
+  isPracticeSegment,
+  practicePeriodsInSegment,
   OccupancyIndex,
+  practiceDailyParams,
   resolveConstraintConfigs,
   slotKey,
   toSlotKeySet,
@@ -55,6 +58,7 @@ export class SolverBoard {
   readonly teacherDailyPeriods = new Map<string, Map<number, Set<number>>>();
   readonly groupDailyPeriods = new Map<string, Map<number, Set<number>>>();
   readonly offeringPlacements = new Map<string, Set<string>>();
+  private readonly practiceTaskCache = new Map<string, number>();
 
   constructor(ctx: ScheduleEvaluationContext) {
     this.ctx = ctx;
@@ -83,6 +87,54 @@ export class SolverBoard {
     );
     this.roomUnavailable = new Map(ctx.rooms.map((r) => [r.id, toSlotKeySet(r.unavailableSlots)]));
     this.groupUnavailable = new Map(ctx.studentGroups.map((g) => [g.id, toSlotKeySet(g.unavailableSlots)]));
+  }
+
+  /** H24 weight of `task`: its practice periods (unit 'periods') or 1/0 for a practice segment (unit 'subjects'). */
+  practiceWeight(task: ScheduleTask): number {
+    const cached = this.practiceTaskCache.get(task.taskId);
+    if (cached !== undefined) return cached;
+    const { unit, excludeActivities } = practiceDailyParams(this.configs.H24.params);
+    const subject = this.ctx.subjects.find((s) => s.id === task.subjectId);
+    const offering = this.ctx.offerings.find((o) => o.id === task.offeringId);
+    const result =
+      unit === 'periods'
+        ? practicePeriodsInSegment(subject, offering, task.segmentIndex, task.duration, !excludeActivities)
+        : isPracticeSegment(subject, offering, task.segmentIndex, !excludeActivities)
+          ? 1
+          : 0;
+    this.practiceTaskCache.set(task.taskId, result);
+    return result;
+  }
+
+  isPracticeTask(task: ScheduleTask): boolean {
+    return this.practiceWeight(task) > 0;
+  }
+
+  /**
+   * H24: placing `task` on `day` would give one of its groups more practice subjects
+   * that day than allowed (other segments of the same subject do not count twice).
+   */
+  breaksPracticeDailyMax(task: ScheduleTask, day: number): boolean {
+    if (!this.isHard('H24')) return false;
+    const { unit, max, days } = practiceDailyParams(this.configs.H24.params);
+    if (days.length > 0 && !days.includes(day)) return false;
+    const own = this.practiceWeight(task);
+    if (own <= 0) return false;
+    if (unit === 'periods' && own > max) return true;
+    for (const gid of task.audienceGroupIds) {
+      const subjects = new Set<string>();
+      let periods = 0;
+      for (const pl of this.placements.values()) {
+        if (pl.day !== day || pl.task.taskId === task.taskId) continue;
+        if (!pl.task.audienceGroupIds.includes(gid)) continue;
+        const w = this.practiceWeight(pl.task);
+        if (w <= 0) continue;
+        periods += w;
+        if (pl.task.subjectId !== task.subjectId) subjects.add(pl.task.subjectId);
+      }
+      if (unit === 'periods' ? periods + own > max : subjects.size + 1 > max) return true;
+    }
+    return false;
   }
 
   private isHard(code: keyof ResolvedConstraintConfigMap): boolean {
@@ -179,6 +231,8 @@ export class SolverBoard {
         if (gUnavail && periods.some((p) => gUnavail.has(slotKey(day, p)))) return false;
       }
     }
+
+    if (this.breaksPracticeDailyMax(task, day)) return false;
 
     if (this.isHard('H03')) {
       const gClashes = this.occupancy.findClashes({
@@ -335,6 +389,9 @@ export class SolverBoard {
         if (!this.checkTeacherBuildingGap(tid, day, periods, room.buildingId)) return false;
       }
     }
+
+    // H24 practice subjects per group per day
+    if (this.breaksPracticeDailyMax(task, day)) return false;
 
     // Group building gap H12
     if (this.isHard('H12')) {

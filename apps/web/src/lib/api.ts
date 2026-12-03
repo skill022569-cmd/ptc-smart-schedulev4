@@ -152,6 +152,27 @@ export function invalidateApiCache(): void {
   inFlightGets.clear();
 }
 
+/**
+ * People lists (teachers, students, ฝ่ายวิชาการ, accounts) changed — after an import, a directory import or an
+ * edit. Open pages reload at once, in this tab and in other tabs of the same browser (BroadcastChannel).
+ */
+const PEOPLE_EVENT = 'ptc:people-changed';
+const peopleChannel: BroadcastChannel | null = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('ptc-people');
+peopleChannel?.addEventListener('message', () => {
+  invalidateApiCache();
+  window.dispatchEvent(new Event(PEOPLE_EVENT));
+});
+export function notifyPeopleChanged(): void {
+  invalidateApiCache();
+  window.dispatchEvent(new Event(PEOPLE_EVENT));
+  peopleChannel?.postMessage('changed');
+}
+/** Run `cb` whenever the people lists change; returns the unsubscribe function (for a useEffect cleanup). */
+export function onPeopleChanged(cb: () => void): () => void {
+  window.addEventListener(PEOPLE_EVENT, cb);
+  return () => window.removeEventListener(PEOPLE_EVENT, cb);
+}
+
 export function getCachedValue<T>(url: string): T | null {
   const entry = responseCache.get(makeCacheKey(url));
   return entry ? (entry.data as T) : null;
@@ -253,6 +274,13 @@ async function mutateRequest<T>(url: string, init: RequestInit, skipInvalidate =
   return result;
 }
 
+/** A change to who is in the system: clears the cache and tells every open people page to reload. */
+async function peopleMutate<T>(url: string, init: RequestInit): Promise<T> {
+  const result = await rawRequest<T>(url, init);
+  notifyPeopleChanged();
+  return result;
+}
+
 const PREFETCHED_CHUNKS = new Set<string>();
 
 /** Admin-only views (staff personal data and login accounts). */
@@ -300,6 +328,12 @@ export interface DirectoryPerson {
   fullName: string;
   groupCode: string | null;
   position: string | null;
+}
+/** What a 7-file import does to the people lists (preview before the commit, result after it). */
+export interface PeopleSyncSummary {
+  students: { remove: number; detach: number; oldGroups: string[] };
+  academic: { remove: number; codes: string[] };
+  accounts: { linked: number; unlinked: number; unlinkedUsernames: string[]; changes: Array<{ username: string; from: string | null; to: string | null }> };
 }
 export interface Registration {
   id: string;
@@ -371,23 +405,25 @@ export const api = {
   adminLogs: (q = '') => rawRequest<{ logs: ActivityRow[] }>(`/api/admin/logs?q=${encodeURIComponent(q)}`),
   adminRegistrations: () => rawRequest<{ registrations: Registration[] }>('/api/admin/registrations'),
   decideRegistration: (id: string, approve: boolean) =>
-    mutateRequest<{ ok: true }>(`/api/admin/registrations/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ approve }) }, true),
+    peopleMutate<{ ok: true }>(`/api/admin/registrations/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ approve }) }),
   adminDirectory: (kind: 'student' | 'academic') =>
     rawRequest<{ people: DirectoryPerson[]; private: Record<string, MaskedPrivate> }>(`/api/admin/directory?kind=${kind}`),
   saveDirectoryPerson: (code: string, body: Omit<DirectoryPerson, 'code'> & { private: PrivateData }) =>
-    mutateRequest<{ ok: true }>(`/api/admin/directory/${encodeURIComponent(code)}`, { method: 'PUT', body: JSON.stringify(body) }, true),
+    peopleMutate<{ ok: true }>(`/api/admin/directory/${encodeURIComponent(code)}`, { method: 'PUT', body: JSON.stringify(body) }),
+  deleteDirectoryPerson: (code: string) => peopleMutate<{ ok: true }>(`/api/admin/directory/${encodeURIComponent(code)}`, { method: 'DELETE' }),
   /** One people sheet of an .xlsx (base64) as CSV text, for the staff-list page import. */
   excelSheetCsv: (data: string, kind: 'teacher' | 'student' | 'academic') =>
     mutateRequest<{ csv: string; sheet: string }>('/api/import/excel/sheet', { method: 'POST', body: JSON.stringify({ data, kind }) }, true),
-  importDirectory: (kind: 'student' | 'academic', csv: string) =>
-    mutateRequest<{ count: number }>('/api/admin/directory/import', { method: 'POST', body: JSON.stringify({ kind, csv }) }, true),
+  /** `source: 'import'` = people sheets of the 7-file import (they follow the next import); default = added by hand. */
+  importDirectory: (kind: 'student' | 'academic', csv: string, source: 'import' | 'manual' = 'manual') =>
+    peopleMutate<{ count: number }>('/api/admin/directory/import', { method: 'POST', body: JSON.stringify({ kind, csv, source }) }),
   deleteOffering: (offeringId: string) =>
     mutateRequest<{ ok: true; subjectCode: string }>(`/api/schedule/offerings/${encodeURIComponent(offeringId)}/delete`, { method: 'POST', body: '{}' }),
   adminPeople: () =>
     rawRequest<{ departments: Array<{ code: string | null; name: string }>; staff: AdminStaff[]; private: Record<string, MaskedPrivate> }>('/api/admin/people'),
   addTeacher: (body: { code: string; fullName: string; departmentCode: string; position: string; maxWeeklyPeriods: number }) =>
-    mutateRequest<{ added: number; updated: number }>('/api/admin/teachers', { method: 'POST', body: JSON.stringify(body) }),
-  importTeachers: (csv: string) => mutateRequest<{ added: number; updated: number }>('/api/admin/teachers/import', { method: 'POST', body: JSON.stringify({ csv }) }),
+    peopleMutate<{ added: number; updated: number }>('/api/admin/teachers', { method: 'POST', body: JSON.stringify(body) }),
+  importTeachers: (csv: string) => peopleMutate<{ added: number; updated: number }>('/api/admin/teachers/import', { method: 'POST', body: JSON.stringify({ csv }) }),
   personPrivate: (code: string) => rawRequest<{ private: PrivateData | null }>(`/api/admin/people/${encodeURIComponent(code)}/private`),
   adminPdpa: () => rawRequest<PdpaOverview>('/api/admin/pdpa'),
   pdpaConsent: () => rawRequest<{ version: string; consentedAt: string | null }>('/api/pdpa/consent'),
@@ -395,10 +431,10 @@ export const api = {
   withdrawConsent: () => mutateRequest<{ ok: true }>('/api/pdpa/withdraw', { method: 'POST', body: '{}' }, true),
   myData: () => rawRequest<Record<string, unknown>>('/api/pdpa/my-data'),
   saveAdminPerson: (code: string, body: { fullName: string; position: string | null; private: PrivateData }) =>
-    mutateRequest<{ ok: true }>(`/api/admin/people/${encodeURIComponent(code)}`, { method: 'PUT', body: JSON.stringify(body) }),
+    peopleMutate<{ ok: true }>(`/api/admin/people/${encodeURIComponent(code)}`, { method: 'PUT', body: JSON.stringify(body) }),
   adminAccounts: () => rawRequest<{ accounts: AccountView[] }>('/api/admin/accounts'),
   createAccount: (body: { username: string; role: AccountRole; staffCode: string | null; password: string }) =>
-    mutateRequest<{ account: AccountView }>('/api/admin/accounts', { method: 'POST', body: JSON.stringify(body) }, true),
+    peopleMutate<{ account: AccountView }>('/api/admin/accounts', { method: 'POST', body: JSON.stringify(body) }),
   resetPassword: (accountId: string, password: string) =>
     mutateRequest<{ ok: true }>(`/api/admin/accounts/${encodeURIComponent(accountId)}/password`, { method: 'POST', body: JSON.stringify({ password }) }, true),
   changeOwnPassword: (current: string, next: string) =>
@@ -479,7 +515,7 @@ export const api = {
   scenarios: (force = false) =>
     cachedGet<{ scenarios: ScenarioCatalogItem[]; currentCounts: Record<string, number> }>('/api/scenarios', { force }),
   loadScenario: (code: string, autoRun = true, profileName = 'competition') =>
-    mutateRequest<{ ok: boolean; requestedCode: string; loadedDataset: string; totalRows: number; durationMs: number }>(
+    peopleMutate<{ ok: boolean; requestedCode: string; loadedDataset: string; totalRows: number; durationMs: number }>(
       `/api/scenarios/${encodeURIComponent(code)}/load`,
       { method: 'POST', body: JSON.stringify({ autoRun, profileName }) },
     ),
@@ -500,13 +536,13 @@ export const api = {
   importExcel: (data: string) =>
     mutateRequest<{ files: Record<string, string>; people?: { student?: string; academic?: string }; ignored: string[] }>('/api/import/excel/import', { method: 'POST', body: JSON.stringify({ data }) }, true),
   importPreview: (files: Record<string, string>, mapping?: Record<string, Record<string, string[]>>) =>
-    mutateRequest<{ validation: Dataset7ValidationResult }>(
+    mutateRequest<{ validation: Dataset7ValidationResult; people: PeopleSyncSummary | null }>(
       '/api/import/preview',
       { method: 'POST', body: JSON.stringify({ files, mapping }) },
       true,
     ),
   importCommit: (files: Record<string, string>, mapping?: Record<string, Record<string, string[]>>, force = false) =>
-    mutateRequest<{ ok: boolean; jobId: string; counts: Record<string, number> }>('/api/import/commit', {
+    peopleMutate<{ ok: boolean; jobId: string; counts: Record<string, number>; people: PeopleSyncSummary | null; peopleError?: string }>('/api/import/commit', {
       method: 'POST',
       body: JSON.stringify({ files, mapping, force }),
     }),

@@ -406,9 +406,13 @@ export function validateDataset7(bundle: Dataset7Bundle): Dataset7ValidationResu
   // -------------------------------------------------------------------------
   const forced = new Map<string, number>();
   const share = new Map<string, number>();
+  // Load when the scheduler combines an overloaded teacher's same-subject classes into one room:
+  // each subject (with the same number of periods) counts once for that teacher.
+  const combinedForced = new Map<string, Map<string, number>>();
   for (const [r, eligible] of offeringEligible) {
     const p = periodsOf(r, subjectByCode.get(key(r.subjectCode)));
     const assigned = r.teacherCode && teacherByCode.has(key(r.teacherCode)) ? key(r.teacherCode) : null;
+    const only = assigned ?? (eligible.length === 1 ? eligible[0]! : null);
     if (assigned) {
       forced.set(assigned, (forced.get(assigned) ?? 0) + p);
       share.set(assigned, (share.get(assigned) ?? 0) + p);
@@ -416,7 +420,14 @@ export function validateDataset7(bundle: Dataset7Bundle): Dataset7ValidationResu
       if (eligible.length === 1) forced.set(eligible[0]!, (forced.get(eligible[0]!) ?? 0) + p);
       for (const t of eligible) share.set(t, (share.get(t) ?? 0) + p / eligible.length);
     }
+    if (only) {
+      const bySubject = combinedForced.get(only) ?? new Map<string, number>();
+      const k = `${key(r.subjectCode)}|${p}`;
+      bySubject.set(k, p);
+      combinedForced.set(only, bySubject);
+    }
   }
+  const combinedLoad = (code: string) => [...(combinedForced.get(code)?.values() ?? [])].reduce((a, b) => a + b, 0);
 
   const teacherAvailable = (t: TeacherCsvRow) => {
     const unavailable = new Set(t.unavailableSlots.map((s: SlotRef) => slotKey(s.day, s.period)));
@@ -426,15 +437,20 @@ export function validateDataset7(bundle: Dataset7Bundle): Dataset7ValidationResu
   for (const t of teachers) {
     const code = key(t.teacherCode);
     if (teacherByCode.get(code) !== t) continue; // duplicate rows already reported
-    const max = t.maxWeeklyPeriods ?? DEFAULT_MAX_WEEKLY_PERIODS;
     const available = classSlots.length > 0 ? teacherAvailable(t) : Number.POSITIVE_INFINITY;
+    // When teacher.csv omits max_weekly_periods, don't cap at 24 — check against actual available slots.
+    const max = t.maxWeeklyPeriods ?? available;
     const limit = Math.min(max, available);
     const minLoad = forced.get(code) ?? 0;
     const fair = Math.round((share.get(code) ?? 0) * 10) / 10;
+    // The scheduler fixes this itself by combining classes (same subject, same teacher, one room): no warning.
+    if (minLoad > limit && combinedLoad(code) <= limit) continue;
     if (minLoad > limit) {
       add('warning', 'TEACHER_OVERLOAD_RISK', 'teacher', t.rowNo, `ครู ${t.teacherCode} ต้องสอนอย่างน้อย ${minLoad} คาบ/สัปดาห์ (เป็นผู้สอนเพียงคนเดียวของบางวิชา) เกินขีดจำกัด ${limit} คาบ`, [
         'เพิ่มครูที่มีสิทธิ์สอนวิชาเหล่านี้ใน teach.csv เพื่อกระจายภาระงาน',
-        `ปรับคาบสูงสุดต่อสัปดาห์ของครู (ปัจจุบัน ${max}) หรือลดคาบไม่ว่างของครู`,
+        t.maxWeeklyPeriods !== null
+          ? `ปรับคาบสูงสุดต่อสัปดาห์ของครู (ปัจจุบัน ${t.maxWeeklyPeriods}) หรือลดคาบไม่ว่างของครู`
+          : `ลดภาระสอนหรือรวมกลุ่มเรียน (ปัจจุบันมีคาบเปิดสอน ${limit} คาบ/สัปดาห์)`,
       ]);
     } else if (fair > limit) {
       add('warning', 'TEACHER_OVERLOAD_RISK', 'teacher', t.rowNo, `ครู ${t.teacherCode} มีภาระงานเฉลี่ยโดยประมาณ ${fair} คาบ/สัปดาห์ เกินขีดจำกัด ${limit} คาบ (เสี่ยงจัดตารางไม่ลง)`, [

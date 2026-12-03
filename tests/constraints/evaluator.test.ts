@@ -17,10 +17,10 @@ import {
 import { THAI, withHomeroom, world } from './fixtures';
 
 describe('Constraint Catalog & Built-in Profiles', () => {
-  it('registers all 23 Hard (H01-H23) and 13 Soft (S01-S13) codes with Thai names', () => {
-    expect(HARD_CONSTRAINT_CODES).toHaveLength(23);
+  it('registers all 24 Hard (H01-H24) and 13 Soft (S01-S13) codes with Thai names', () => {
+    expect(HARD_CONSTRAINT_CODES).toHaveLength(24);
     expect(SOFT_CONSTRAINT_CODES).toHaveLength(13);
-    expect(CONSTRAINT_CODES).toHaveLength(36);
+    expect(CONSTRAINT_CODES).toHaveLength(37);
     for (const code of CONSTRAINT_CODES) {
       const entry = CONSTRAINT_CATALOG[code];
       expect(entry.nameTh).toMatch(THAI);
@@ -39,7 +39,9 @@ describe('Constraint Catalog & Built-in Profiles', () => {
     expect(comp.H13.mode).toBe('off');
 
     const def = resolveProfile('default');
-    expect(activeCodes(def, 'hard')).toEqual(HARD_CONSTRAINT_CODES);
+    // H24 (practice subjects per day) is opt-in: only a saved scheduling rule turns it on.
+    expect(activeCodes(def, 'hard')).toEqual(HARD_CONSTRAINT_CODES.filter((c) => c !== 'H24'));
+    expect(def.H24.mode).toBe('off');
     expect(activeCodes(def, 'soft')).toEqual(['S01', 'S02', 'S03', 'S04', 'S05', 'S06', 'S07']);
     expect(def.S01.weight).toBe(10);
     expect(def.S07.weight).toBe(20);
@@ -52,7 +54,7 @@ describe('Constraint Catalog & Built-in Profiles', () => {
     expect(tf.S06.weight).toBeGreaterThan(rf.S06.weight);
     expect(rf.S04.weight).toBeGreaterThan(tf.S04.weight);
     expect(rf.S10.weight).toBeGreaterThan(tf.S10.weight);
-    expect(getProfileConfigs('competition')).toHaveLength(36);
+    expect(getProfileConfigs('competition')).toHaveLength(37);
   });
 
   it('merges catalog -> profile -> constraintConfigs -> overrides in order', () => {

@@ -51,7 +51,10 @@ import {
   timeSlots,
 } from '../db/schema';
 import { buildCanonicalConstraintConfigs } from '../db/seed';
+import { applyChallengeRules, builtinSchedulingRules } from '../engine/challenge';
 import { buildDataset7Tables } from './import/to-tables';
+import type { PeopleSyncSummary } from './people-sync';
+import { syncPeopleAfterImport } from './people-sync.service';
 import { SCHEMA_TABLES } from '../db/schema';
 
 export interface LoadedWorkspace {
@@ -215,6 +218,8 @@ export async function loadContextFromDb(options: {
   versionId?: string;
   profileName?: string;
   overrides?: Partial<Record<ConstraintCode, ConstraintOverride>>;
+  /** Skip the built-in and saved scheduling rules (raw imported data). */
+  withoutRules?: boolean;
 } = {}): Promise<LoadedWorkspace> {
   const epoch = cacheEpoch;
   const snap = await getBaseSnapshot(options.versionId);
@@ -243,10 +248,15 @@ export async function loadContextFromDb(options: {
     constraintConfigs: c.constraintConfigs ? [...c.constraintConfigs] : [],
     overrides: options.overrides,
   };
-  loadedCtxMeta.set(ctx, { versionId: snap.activeVersion?.id ?? null, epoch });
+  // The built-in scheduling rules (see engine/challenge/builtin.ts) and any saved rules are part of the
+  // problem: every run, check and manual move sees them, not only the rule lab's what-if preview.
+  const ruled = options.withoutRules
+    ? ctx
+    : applyChallengeRules(ctx, [...builtinSchedulingRules(ctx), ...snap.challengeRules]);
+  loadedCtxMeta.set(ruled, { versionId: snap.activeVersion?.id ?? null, epoch });
 
   return {
-    ctx,
+    ctx: ruled,
     versions: [...snap.versions],
     activeVersion: snap.activeVersion,
     runs: [...snap.runs],
@@ -444,8 +454,10 @@ export async function commitDataset7ToDb(params: {
   issues: ImportJob['issues'];
   stats: ImportJob['stats'];
   createdBy?: string | null;
-}): Promise<{ jobId: string; counts: Record<string, number> }> {
+}): Promise<{ jobId: string; counts: Record<string, number>; people: PeopleSyncSummary | null; peopleError?: string }> {
   const scope = `import:${Date.now()}`;
+  // Read before the tables are replaced: the people sync needs the old teacher codes (and the ids accounts hold).
+  const oldStaff = await db.select({ id: staff.id, code: staff.employeeCode }).from(staff);
   const t = buildDataset7Tables(params.bundle, scope);
   const termRow = t.term;
   const [slotRows, roomRows, staffRows, groupRows, subjectRows, offeringRows, ogRows, otRows, eligRows] = [
@@ -457,6 +469,7 @@ export async function commitDataset7ToDb(params: {
 
   await db.transaction(async (tx) => {
     for (const name of [...TABLE_NAMES].reverse()) {
+      // A new import replaces all old data (saved rules too); only login accounts and PDPA consents stay.
       if (name === 'accounts' || name === 'consent_records') continue;
       await tx.delete(SCHEMA_TABLES[name]);
     }
@@ -490,8 +503,26 @@ export async function commitDataset7ToDb(params: {
 
   invalidateWorkspaceCache();
 
+  // Students / ฝ่ายวิชาการ / accounts follow the new data. The tables above are already committed, so a failure
+  // here is reported with the result instead of failing the import.
+  let people: PeopleSyncSummary | null = null;
+  let peopleError: string | undefined;
+  try {
+    people = await syncPeopleAfterImport({
+      oldStaff,
+      newStaff: staffRows.map((x) => ({ id: x.id, code: x.employeeCode })),
+      newGroupCodes: groupRows.map((g) => g.groupCode),
+      actorId: params.createdBy ?? null,
+      jobId,
+    });
+  } catch (e) {
+    peopleError = e instanceof Error ? e.message : String(e);
+  }
+
   return {
     jobId,
+    people,
+    ...(peopleError ? { peopleError } : {}),
     counts: {
       timeSlots: slotRows.length,
       rooms: roomRows.length,

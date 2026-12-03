@@ -7,13 +7,13 @@ function csvCell(v: string | number): string {
   return s;
 }
 
-const DAY_CODES = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const DAY_CODES = ['', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
 
 /**
- * Competition `output.csv`: one row per group per period —
- * group_id,timeslot_id,day,period,subject_id,teacher_id,room_id.
+ * Competition `output.csv` (dataset manual, section 3): one row per group per period, exactly
+ * group_id,day,period,subject_id,teacher_id,room_id — day as in timeslot.csv (MON..FRI), period as a number.
  */
-export function exportCompetitionOutputCsv(ctx: ScheduleEvaluationContext, timeslotIds: Record<string, string> = {}): Buffer {
+export function exportCompetitionOutputCsv(ctx: ScheduleEvaluationContext): Buffer {
   const groupCode = new Map(ctx.studentGroups.map((g) => [g.id, g.groupCode]));
   const subjectCode = new Map(ctx.subjects.map((s) => [s.id, s.subjectCode]));
   const subjectOf = new Map(ctx.offerings.map((o) => [o.id, subjectCode.get(o.subjectId) ?? o.subjectId]));
@@ -23,10 +23,6 @@ export function exportCompetitionOutputCsv(ctx: ScheduleEvaluationContext, times
   for (const og of ctx.offeringGroups) groupsOf.set(og.offeringId, [...(groupsOf.get(og.offeringId) ?? []), og.groupId]);
   const teacherOf = new Map<string, string>();
   for (const it of ctx.itemTeachers) if (!teacherOf.has(it.itemId)) teacherOf.set(it.itemId, it.staffId);
-  // No timeslot_id from the import (e.g. built-in scenarios): number slots day-major like the sample file.
-  const perDay = ctx.timeSlots.reduce((m, s) => Math.max(m, s.period), 0);
-  // Periods added after the import (e.g. evening periods) get numbers above every imported id, so they never collide.
-  const base = Math.max(0, ...Object.values(timeslotIds).map(Number).filter(Number.isFinite));
 
   const rows: (string | number)[][] = [];
   for (const item of ctx.items) {
@@ -38,7 +34,6 @@ export function exportCompetitionOutputCsv(ctx: ScheduleEvaluationContext, times
       for (let p = item.startPeriod; p < item.startPeriod + item.duration; p++) {
         rows.push([
           groupCode.get(gid) ?? gid,
-          timeslotIds[`${item.dayOfWeek}-${p}`] ?? base + (item.dayOfWeek - 1) * perDay + p,
           DAY_CODES[item.dayOfWeek] ?? item.dayOfWeek,
           p,
           subjectOf.get(item.offeringId) ?? '',
@@ -49,8 +44,8 @@ export function exportCompetitionOutputCsv(ctx: ScheduleEvaluationContext, times
     }
   }
   const dayIdx = (d: string | number) => DAY_CODES.indexOf(String(d));
-  rows.sort((a, b) => String(a[0]).localeCompare(String(b[0])) || dayIdx(a[2]!) - dayIdx(b[2]!) || Number(a[3]) - Number(b[3]));
-  const header = ['group_id', 'timeslot_id', 'day', 'period', 'subject_id', 'teacher_id', 'room_id'];
+  rows.sort((a, b) => String(a[0]).localeCompare(String(b[0])) || dayIdx(a[1]!) - dayIdx(b[1]!) || Number(a[2]) - Number(b[2]));
+  const header = ['group_id', 'day', 'period', 'subject_id', 'teacher_id', 'room_id'];
   return Buffer.from([header, ...rows].map((r) => r.map(csvCell).join(',')).join('\n') + '\n', 'utf8');
 }
 

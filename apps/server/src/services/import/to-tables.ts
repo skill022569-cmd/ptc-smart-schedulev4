@@ -3,7 +3,8 @@
  * `commitDataset7ToDb` and the end-to-end test.
  */
 import { splitPatternFor, stableId } from '../../db/scenario-builder';
-import { HOMEROOM_SUBJECT_CODE, HOMEROOM_SUBJECT_NAME, SCHOOL_LUNCH_PERIOD, isHomeroomSubject, isScoutSubject, roomTypeLabelTh } from '@ptc/shared';
+import { SCHOOL_LUNCH_PERIOD, roomTypeLabelTh } from '@ptc/shared';
+import { DEFAULT_MAX_WEEKLY_PERIODS } from './validator';
 import type {
   CourseOffering,
   Dataset7Bundle,
@@ -23,6 +24,13 @@ import type {
 /** `${day}-${period}` -> original timeslot_id from timeslot.csv (for output.csv). */
 export type TimeslotIdMap = Record<string, string>;
 
+function inferSubjectCategory(s: { subjectCode: string; subjectName: string; category: Subject['category'] | null }): Subject['category'] {
+  if (s.category) return s.category;
+  if (/^กิจกรรม|ลูกเสือ|โฮมรูม|home\s*room/i.test(s.subjectName)) return 'activity';
+  if (/^[23]000[01]-/.test(s.subjectCode)) return 'general';
+  return 'core';
+}
+
 export function buildDataset7Tables(bundle: Dataset7Bundle, scope: string) {
   const termRow: Term = {
     id: stableId(scope, 'term'),
@@ -32,10 +40,19 @@ export function buildDataset7Tables(bundle: Dataset7Bundle, scope: string) {
     endDate: '2027-03-12',
   };
 
-  // Group timeslots by period -> union openDays
+  // Infer lunch period from timeslot.csv rows marked is_lunch / kind='lunch' when uniform across days.
+  const lunchPeriods = [...new Set(bundle.timeslots.filter((ts) => ts.kind === 'lunch').map((ts) => ts.period))];
+  const timeslotLunchPeriod = lunchPeriods.length === 1 ? lunchPeriods[0]! : null;
+  const groupLunchOf = (g: { lunchPeriod: number | null }) => g.lunchPeriod ?? timeslotLunchPeriod ?? SCHOOL_LUNCH_PERIOD;
+  const allGroupsUseLunch = (period: number) =>
+    bundle.studentGroups.length === 0 || bundle.studentGroups.every((g) => groupLunchOf(g) === period);
+
+  // Group timeslots by period -> union openDays. Non-teaching break slots (teaching_allowed=0) are excluded;
+  // uniform lunch periods stay in time_slots so H06 blocks them and the timetable displays the lunch column.
   const slotByPeriod = new Map<number, { start: string; end: string; shift: 'day' | 'evening'; days: Set<number> }>();
   for (const ts of bundle.timeslots) {
-    if (ts.kind !== 'class') continue;
+    if (ts.kind === 'break') continue;
+    if (ts.kind === 'lunch' && !allGroupsUseLunch(ts.period)) continue;
     const prev = slotByPeriod.get(ts.period);
     if (!prev) {
       slotByPeriod.set(ts.period, {
@@ -104,6 +121,9 @@ export function buildDataset7Tables(bundle: Dataset7Bundle, scope: string) {
     unavailableSlots: null,
   }));
 
+  const totalClassSlots = bundle.timeslots.filter((ts) => ts.kind === 'class').length;
+  const defaultMaxWeekly = Math.max(DEFAULT_MAX_WEEKLY_PERIODS, totalClassSlots);
+
   const staffRows: Staff[] = bundle.teachers.map((t) => ({
     id: stableId(scope, 'staff', t.teacherCode),
     employeeCode: t.teacherCode,
@@ -114,7 +134,7 @@ export function buildDataset7Tables(bundle: Dataset7Bundle, scope: string) {
     phoneEncrypted: null,
     maxDailyPeriods: 6,
     maxConsecutive: 3,
-    maxWeeklyPeriods: t.maxWeeklyPeriods ?? 24,
+    maxWeeklyPeriods: t.maxWeeklyPeriods ?? defaultMaxWeekly,
     dayOff: null,
     availableSlots: null,
     unavailableSlots: t.unavailableSlots.length > 0 ? t.unavailableSlots : null,
@@ -129,7 +149,7 @@ export function buildDataset7Tables(bundle: Dataset7Bundle, scope: string) {
     yearNo: g.yearNo ?? 1,
     programType: 'ปกติ',
     studentCount: g.studentCount,
-    lunchPeriod: g.lunchPeriod ?? SCHOOL_LUNCH_PERIOD,
+    lunchPeriod: groupLunchOf(g),
     allowedDays: g.allowedDays ?? [1, 2, 3, 4, 5],
     allowedShift: 'day',
     unavailableSlots: g.unavailableSlots.length > 0 ? g.unavailableSlots : null,
@@ -145,7 +165,7 @@ export function buildDataset7Tables(bundle: Dataset7Bundle, scope: string) {
     theoryHours: s.theoryHours,
     practiceHours: s.practiceHours,
     credits: s.credits,
-    category: s.category ?? 'core',
+    category: inferSubjectCategory(s),
     requiredRoomTypeId: s.requiredRoomType ? ensureRt(s.requiredRoomType) : null,
     defaultSplit: splitPatternFor(Math.max(1, s.theoryHours + s.practiceHours), s.mustBeConsecutive, s.practiceHours),
     mustBeConsecutive: s.mustBeConsecutive,
@@ -160,8 +180,8 @@ export function buildDataset7Tables(bundle: Dataset7Bundle, scope: string) {
   bundle.registers.forEach((reg, idx) => {
     const subj = subjByCode.get(reg.subjectCode);
     if (!subj) return;
-    // School rule: scouts are for year-1 groups only (other years have homeroom only).
-    const groupCodes = isScoutSubject(subj) ? reg.groupCodes.filter((gc) => groupRows.find((g) => g.groupCode === gc)?.yearNo === 1) : reg.groupCodes;
+    // Every group of the register row studies it, exactly as in register.csv.
+    const groupCodes = reg.groupCodes;
     if (groupCodes.length === 0) return;
     const ppw = reg.periodsPerWeek ?? Math.max(1, (subj.theoryHours ?? 0) + (subj.practiceHours ?? 0));
     const offId = stableId(scope, 'off', reg.offeringCode ?? `${reg.subjectCode}:${idx}`);
@@ -202,53 +222,7 @@ export function buildDataset7Tables(bundle: Dataset7Bundle, scope: string) {
     });
   }
 
-  // Every group with an advisor (ครูที่ปรึกษา) gets a weekly homeroom taught by that advisor,
-  // unless register.csv already opens one for it.
-  const groupsWithHomeroom = new Set(
-    offeringRows
-      .filter((o) => isHomeroomSubject(subjectRows.find((s) => s.id === o.subjectId)))
-      .flatMap((o) => ogRows.filter((og) => og.offeringId === o.id).map((og) => og.groupId)),
-  );
-  let homeroomSubject = subjectRows.find((s) => isHomeroomSubject(s));
-  for (const g of groupRows) {
-    if (!g.advisorStaffId || groupsWithHomeroom.has(g.id)) continue;
-    if (!homeroomSubject) {
-      homeroomSubject = {
-        id: stableId(scope, 'subj', HOMEROOM_SUBJECT_CODE),
-        subjectCode: HOMEROOM_SUBJECT_CODE,
-        curriculumYear: 2567,
-        subjectName: HOMEROOM_SUBJECT_NAME,
-        theoryHours: 0,
-        practiceHours: 1,
-        credits: 0,
-        category: 'activity',
-        requiredRoomTypeId: null,
-        defaultSplit: [1],
-        mustBeConsecutive: false,
-        timePreference: 'any',
-      };
-      subjectRows.push(homeroomSubject);
-    }
-    const offId = stableId(scope, 'off', HOMEROOM_SUBJECT_CODE, g.groupCode);
-    offeringRows.push({
-      id: offId,
-      termId: termRow.id,
-      subjectId: homeroomSubject.id,
-      offeringType: 'activity',
-      periodsPerWeek: 1,
-      splitPattern: [1],
-      roomTypeId: null,
-      sectionNo: null,
-      maxStudents: g.studentCount,
-    });
-    ogRows.push({ offeringId: offId, groupId: g.id });
-    otRows.push({ offeringId: offId, staffId: g.advisorStaffId, subgroupCode: null, role: 'main' });
-    const k = `${g.advisorStaffId}|${homeroomSubject.id}`;
-    if (!eligSet.has(k)) {
-      eligSet.add(k);
-      eligRows.push({ staffId: g.advisorStaffId, subjectId: homeroomSubject.id, groupId: null });
-    }
-  }
+  // The timetable holds only what the files hold: no homeroom or other subject is added here.
 
   const timeslotIds: TimeslotIdMap = {};
   for (const ts of bundle.timeslots) if (ts.slotId) timeslotIds[`${ts.day}-${ts.period}`] = ts.slotId;
