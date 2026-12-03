@@ -17,6 +17,7 @@ import {
   Calendar,
   CalendarDays,
   ClipboardCheck,
+  Compass,
   FileSpreadsheet,
   Eye,
   LayoutDashboard,
@@ -38,6 +39,7 @@ import type { AuthSession } from './types/ui';
 import type { PeopleTab } from './pages/PeopleAdminPage';
 
 const BackupPage = lazy(() => import('./pages/BackupPage').then((m) => ({ default: m.BackupPage })));
+const GuidePage = lazy(() => import('./pages/GuidePage').then((m) => ({ default: m.GuidePage })));
 const ImportPage = lazy(() => import('./pages/ImportPage').then((m) => ({ default: m.ImportPage })));
 const TimetableViewsPage = lazy(() => import('./pages/TimetableViewsPage').then((m) => ({ default: m.TimetableViewsPage })));
 const ApprovalsPage = lazy(() => import('./pages/ApprovalsPage').then((m) => ({ default: m.ApprovalsPage })));
@@ -56,16 +58,19 @@ interface NavItem {
 
 /** Menus each role sees; the admin sees everything except the teachers' report/leave form. */
 const ROLE_MENUS: Partial<Record<AccountRole, string[]>> = {
-  scheduler: ['dashboard', 'weekly', 'views', 'approvals', 'staff', 'subjects', 'privacy'],
-  teacher: ['dashboard', 'weekly', 'views', 'staff', 'issues', 'privacy'],
-  student: ['weekly', 'staff', 'privacy'],
+  scheduler: ['dashboard', 'guide', 'weekly', 'views', 'approvals', 'staff', 'subjects', 'privacy'],
+  teacher: ['dashboard', 'guide', 'weekly', 'views', 'staff', 'issues', 'privacy'],
+  student: ['weekly', 'guide', 'staff', 'privacy'],
 };
 
 /** Sidebar: overview on top, then the work in order — data in, scheduling work, results out. */
 const NAV_SECTIONS: Array<{ title: string; en?: string; items: NavItem[] }> = [
   {
     title: '',
-    items: [{ id: 'dashboard', label: 'ภาพรวมระบบ', icon: <LayoutDashboard className="h-4 w-4" /> }],
+    items: [
+      { id: 'dashboard', label: 'ภาพรวมระบบ', icon: <LayoutDashboard className="h-4 w-4" /> },
+      { id: 'guide', label: 'คู่มือการใช้งาน', icon: <Compass className="h-4 w-4" /> },
+    ],
   },
   {
     title: 'นำเข้าข้อมูล',
@@ -293,6 +298,8 @@ export function App() {
         return <ImportPage key={scopeKey} profile={profile} onCommitted={onMutated} />;
       case 'backup':
         return <BackupPage key={scopeKey} />;
+      case 'guide':
+        return <GuidePage key={scopeKey} role={effectiveRole} onNavigate={navigate} />;
       case 'views':
         return <TimetableViewsPage key={`${scopeKey}-${viewTarget?.id ?? ''}`} profile={profile} initial={viewTarget} />;
       case 'issues':
