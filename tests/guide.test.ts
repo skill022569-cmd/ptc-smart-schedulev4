@@ -102,7 +102,7 @@ describe('Role-specific usage guide (GuidePage)', () => {
 
   it('prevents privileged menus from appearing in lower-privilege role guides', () => {
     const studentTabs = getRoleGuide('student').menus.map((m) => m.tabId);
-    expect(studentTabs).toEqual(['weekly', 'staff', 'privacy']);
+    expect(studentTabs).toEqual(['weekly', 'staff', 'privacy', 'install']);
     expect(getRoleGuide('student').menus.find((m) => m.tabId === 'weekly')?.label).toBe('ตารางเรียน');
 
     const teacherTabs = getRoleGuide('teacher').menus.map((m) => m.tabId);

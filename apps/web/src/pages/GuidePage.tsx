@@ -19,6 +19,7 @@ import {
   Lock,
   MessageSquareWarning,
   ShieldCheck,
+  Smartphone,
   UserCheck,
   UserCog,
   Users,
@@ -47,6 +48,7 @@ const MENU_ICONS: Record<string, ReactNode> = {
   'people-pdpa': <ShieldCheck className="h-4 w-4" />,
   privacy: <FileLock2 className="h-4 w-4" />,
   backup: <Archive className="h-4 w-4" />,
+  install: <Smartphone className="h-4 w-4" />,
 };
 
 /** Role-specific usage concept & menu guide; each account role only sees its own workflow and accessible menus. */
