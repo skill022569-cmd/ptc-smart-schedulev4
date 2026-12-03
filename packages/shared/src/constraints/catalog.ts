@@ -1,5 +1,5 @@
 /**
- * Constraint Catalog (H01–H21, S01–S13) + built-in profile presets.
+ * Constraint Catalog (H01–H24, S01–S13) + built-in profile presets.
  *
  * Every code is configurable (`hard | soft | off`, weight, JSON params) because
  * scenarios may conflict (e.g. Q09 caps teacher consecutive periods at 3 as Hard
@@ -67,6 +67,7 @@ const HARD_SPECS: Record<HardConstraintCode, EntrySpec> = {
   H20: { nameTh: 'จัดชั่วโมงครบตามหลักสูตร', descriptionTh: 'ทุกรายวิชาต้องจัดครบจำนวนคาบต่อสัปดาห์และไม่มีรายการค้างในถาด', category: 'curriculum', defaultWeight: 20 },
   H21: { nameTh: 'ช่วงเวลาที่กลุ่มเรียนว่าง', descriptionTh: 'ห้ามจัดในคาบที่กลุ่มเรียนไม่ว่างหรือคาบที่ไม่เปิดสอน', category: 'student', defaultWeight: 10 },
   H22: { nameTh: 'ทุกกลุ่มเรียนต้องมีคาบโฮมรูม', descriptionTh: 'ทุกกลุ่มเรียนต้องมีคาบกิจกรรมโฮมรูมในตารางอย่างน้อย 1 คาบต่อสัปดาห์', category: 'student', defaultWeight: 20 },
+  H24: { nameTh: 'วิชาปฏิบัติต่อวันของกลุ่มเรียน', descriptionTh: 'แต่ละกลุ่มเรียนมีวิชาปฏิบัติได้ไม่เกินจำนวนวิชาที่กำหนดต่อวัน (เลือกเฉพาะบางวันได้)', category: 'student', defaultWeight: 10, defaultParams: { maxSubjects: 1, days: [], excludeActivities: true } },
   H23: { nameTh: 'ครูโฮมรูมคือครูที่ปรึกษา', descriptionTh: 'ผู้สอนคาบโฮมรูมต้องเป็นครูที่ปรึกษาของกลุ่มเรียนนั้นเท่านั้น', category: 'teacher', defaultWeight: 20 },
 };
 
@@ -142,9 +143,12 @@ type ProfilePreset = Partial<Record<ConstraintCode, PresetEntry>>;
 const hard = (): PresetEntry => ({ mode: 'hard' });
 const soft = (weight: number, params?: JsonObject): PresetEntry => ({ mode: 'soft', weight, ...(params ? { params } : {}) });
 
+/** Opt-in rules: off in every profile until a saved scheduling rule (กฎการจัดตาราง) turns them on. */
+const OPT_IN_HARD_CODES: ReadonlySet<HardConstraintCode> = new Set<HardConstraintCode>(['H24']);
+
 function allHard(): ProfilePreset {
   const preset: ProfilePreset = {};
-  for (const code of HARD_CONSTRAINT_CODES) preset[code] = hard();
+  for (const code of HARD_CONSTRAINT_CODES) if (!OPT_IN_HARD_CODES.has(code)) preset[code] = hard();
   return preset;
 }
 

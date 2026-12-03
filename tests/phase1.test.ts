@@ -267,11 +267,11 @@ describe('scenarios/Q01.json', () => {
     expect(t.course_offerings.some((o) => o.offeringType === 'split')).toBe(true);
   });
 
-  it('ships competition & default constraint profiles covering H01–H23 and S01–S13', () => {
+  it('ships competition & default constraint profiles covering H01–H24 and S01–S13', () => {
     const cc = q01.data.tables.constraint_configs;
     for (const profile of ['competition', 'default']) {
       const codes = cc.filter((c) => c.profileName === profile).map((c) => c.code);
-      expect(codes).toHaveLength(36);
+      expect(codes).toHaveLength(37);
     }
     const competition = new Map(cc.filter((c) => c.profileName === 'competition').map((c) => [c.code, c]));
     expect(competition.get('H14')).toMatchObject({ mode: 'hard', params: { maxConsecutive: 3 } });
@@ -323,7 +323,7 @@ describe('scenarios/Q21.json', () => {
     expect(t.course_offerings.some((o) => o.offeringType === 'combined')).toBe(true);
     expect(t.subgroups.length).toBeGreaterThan(0);
     expect(t.accounts).toHaveLength(5);
-    expect(t.constraint_configs).toHaveLength(72);
+    expect(t.constraint_configs).toHaveLength(74);
     // Every group has one homeroom offering taught by its advisor.
     const hr = t.subjects.find((s) => s.subjectCode === 'ACT-HR')!;
     for (const g of t.student_groups) {

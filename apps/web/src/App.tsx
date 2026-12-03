@@ -17,6 +17,7 @@ import {
   Calendar,
   CalendarDays,
   ClipboardCheck,
+  ListChecks,
   FileSpreadsheet,
   Eye,
   LayoutDashboard,
@@ -46,6 +47,7 @@ const IssueReportPage = lazy(() => import('./pages/IssueReportPage').then((m) =>
 const PeopleAdminPage = lazy(() => import('./pages/PeopleAdminPage').then((m) => ({ default: m.PeopleAdminPage })));
 const SubjectsPage = lazy(() => import('./pages/SubjectsPage').then((m) => ({ default: m.SubjectsPage })));
 const StaffPage = lazy(() => import('./pages/StaffPage').then((m) => ({ default: m.StaffPage })));
+const RulesPage = lazy(() => import('./pages/RulesPage').then((m) => ({ default: m.RulesPage })));
 const WeeklyPage = lazy(() => import('./pages/WeeklyPage').then((m) => ({ default: m.WeeklyPage })));
 
 interface NavItem {
@@ -56,7 +58,7 @@ interface NavItem {
 
 /** Menus each role sees; the admin sees everything except the teachers' report/leave form. */
 const ROLE_MENUS: Partial<Record<AccountRole, string[]>> = {
-  scheduler: ['dashboard', 'weekly', 'views', 'approvals', 'staff', 'subjects', 'privacy'],
+  scheduler: ['dashboard', 'rules', 'weekly', 'views', 'approvals', 'staff', 'subjects', 'privacy'],
   teacher: ['dashboard', 'weekly', 'views', 'staff', 'issues', 'privacy'],
   student: ['weekly', 'staff', 'privacy'],
 };
@@ -82,6 +84,7 @@ const NAV_SECTIONS: Array<{ title: string; en?: string; items: NavItem[] }> = [
     title: 'กระบวนการทำงาน',
     en: 'Process',
     items: [
+      { id: 'rules', label: 'กฎการจัดตาราง', icon: <ListChecks className="h-4 w-4" /> },
       { id: 'weekly', label: 'ตารางเรียน แก้ไข & ชดเชย', icon: <CalendarDays className="h-4 w-4" /> },
       { id: 'issues', label: 'แจ้งปัญหา / ขอลา', icon: <MessageSquareWarning className="h-4 w-4" /> },
       { id: 'approvals', label: 'อนุมัติการลา & ย้ายคาบ', icon: <ClipboardCheck className="h-4 w-4" /> },
@@ -293,6 +296,8 @@ export function App() {
         return <ImportPage key={scopeKey} profile={profile} onCommitted={onMutated} />;
       case 'backup':
         return <BackupPage key={scopeKey} />;
+      case 'rules':
+        return <RulesPage key={scopeKey} profile={profile} onChanged={onMutated} />;
       case 'views':
         return <TimetableViewsPage key={`${scopeKey}-${viewTarget?.id ?? ''}`} profile={profile} initial={viewTarget} />;
       case 'issues':

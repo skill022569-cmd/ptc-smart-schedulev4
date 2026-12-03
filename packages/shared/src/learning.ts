@@ -30,3 +30,19 @@ export function learningKindOf(
   const end = start + split[segmentIndex]!;
   return end <= theory ? 'theory' : start >= theory ? 'practice' : 'mixed';
 }
+
+/**
+ * Whether a scheduled segment counts as a practice (ปฏิบัติ) class for H24: it holds practice
+ * periods (practice or mixed block) of a subject with practice hours. Activity subjects
+ * (homeroom, scouts, club periods) are excluded unless `includeActivities` is set.
+ */
+export function isPracticeSegment(
+  subject: Pick<Subject, 'theoryHours' | 'practiceHours' | 'category'> | undefined,
+  offering: Pick<CourseOffering, 'splitPattern' | 'periodsPerWeek'> | undefined,
+  segmentIndex: number,
+  includeActivities = false,
+): boolean {
+  if (!subject || (subject.practiceHours ?? 0) <= 0) return false;
+  if (!includeActivities && subject.category === 'activity') return false;
+  return learningKindOf(subject, offering, segmentIndex) !== 'theory';
+}

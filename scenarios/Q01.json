@@ -39,7 +39,7 @@
       "elective_enrollments": 0,
       "fixed_blocks": 1,
       "teacher_subject_eligibility": 80,
-      "constraint_configs": 72,
+      "constraint_configs": 74,
       "schedule_versions": 0,
       "scheduling_runs": 0,
       "schedule_items": 0,
@@ -3952,6 +3952,14 @@
         "params": null
       },
       {
+        "id": "e43c2548-d56b-5ec2-971b-b27427470540",
+        "profileName": "competition",
+        "code": "H24",
+        "mode": "hard",
+        "weight": 0,
+        "params": null
+      },
+      {
         "id": "cedd2dc3-2286-5992-8c85-ac204ff82298",
         "profileName": "competition",
         "code": "S01",
@@ -4258,6 +4266,14 @@
         "id": "157d8d2d-0712-5adf-b7fb-294ff256a540",
         "profileName": "default",
         "code": "H23",
+        "mode": "hard",
+        "weight": 0,
+        "params": null
+      },
+      {
+        "id": "8a304c8c-f42f-56eb-8669-decdd9dae124",
+        "profileName": "default",
+        "code": "H24",
         "mode": "hard",
         "weight": 0,
         "params": null

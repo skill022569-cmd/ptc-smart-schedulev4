@@ -51,6 +51,7 @@ import {
   timeSlots,
 } from '../db/schema';
 import { buildCanonicalConstraintConfigs } from '../db/seed';
+import { applyChallengeRules } from '../engine/challenge';
 import { buildDataset7Tables } from './import/to-tables';
 import { SCHEMA_TABLES } from '../db/schema';
 
@@ -215,6 +216,8 @@ export async function loadContextFromDb(options: {
   versionId?: string;
   profileName?: string;
   overrides?: Partial<Record<ConstraintCode, ConstraintOverride>>;
+  /** Skip the saved scheduling rules (raw imported data). */
+  withoutRules?: boolean;
 } = {}): Promise<LoadedWorkspace> {
   const epoch = cacheEpoch;
   const snap = await getBaseSnapshot(options.versionId);
@@ -243,10 +246,13 @@ export async function loadContextFromDb(options: {
     constraintConfigs: c.constraintConfigs ? [...c.constraintConfigs] : [],
     overrides: options.overrides,
   };
-  loadedCtxMeta.set(ctx, { versionId: snap.activeVersion?.id ?? null, epoch });
+  // Saved scheduling rules (กฎการจัดตาราง) are part of the problem: every run, check and
+  // manual move sees them, not only the rule lab's what-if preview.
+  const ruled = options.withoutRules ? ctx : applyChallengeRules(ctx, snap.challengeRules);
+  loadedCtxMeta.set(ruled, { versionId: snap.activeVersion?.id ?? null, epoch });
 
   return {
-    ctx,
+    ctx: ruled,
     versions: [...snap.versions],
     activeVersion: snap.activeVersion,
     runs: [...snap.runs],
@@ -457,10 +463,12 @@ export async function commitDataset7ToDb(params: {
 
   await db.transaction(async (tx) => {
     for (const name of [...TABLE_NAMES].reverse()) {
-      if (name === 'accounts' || name === 'consent_records') continue;
+      // Scheduling rules target teachers/rooms/groups by code, so they carry over to the new data.
+      if (name === 'accounts' || name === 'consent_records' || name === 'challenge_rules') continue;
       await tx.delete(SCHEMA_TABLES[name]);
     }
     await tx.insert(terms).values(termRow as never);
+    await tx.update(challengeRules).set({ termId: termRow.id } as never);
     if (slotRows.length) await tx.insert(timeSlots).values(slotRows as never);
     const depts = t.departments;
     if (depts.length) await tx.insert(departments).values(depts as never);
