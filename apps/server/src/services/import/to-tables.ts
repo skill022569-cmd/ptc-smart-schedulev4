@@ -4,6 +4,7 @@
  */
 import { splitPatternFor, stableId } from '../../db/scenario-builder';
 import { HOMEROOM_SUBJECT_CODE, HOMEROOM_SUBJECT_NAME, SCHOOL_LUNCH_PERIOD, isHomeroomSubject, isScoutSubject, roomTypeLabelTh } from '@ptc/shared';
+import { DEFAULT_MAX_WEEKLY_PERIODS } from './validator';
 import type {
   CourseOffering,
   Dataset7Bundle,
@@ -23,6 +24,13 @@ import type {
 /** `${day}-${period}` -> original timeslot_id from timeslot.csv (for output.csv). */
 export type TimeslotIdMap = Record<string, string>;
 
+function inferSubjectCategory(s: { subjectCode: string; subjectName: string; category: Subject['category'] | null }): Subject['category'] {
+  if (s.category) return s.category;
+  if (/^กิจกรรม|ลูกเสือ|โฮมรูม|home\s*room/i.test(s.subjectName)) return 'activity';
+  if (/^[23]000[01]-/.test(s.subjectCode)) return 'general';
+  return 'core';
+}
+
 export function buildDataset7Tables(bundle: Dataset7Bundle, scope: string) {
   const termRow: Term = {
     id: stableId(scope, 'term'),
@@ -32,10 +40,19 @@ export function buildDataset7Tables(bundle: Dataset7Bundle, scope: string) {
     endDate: '2027-03-12',
   };
 
-  // Group timeslots by period -> union openDays
+  // Infer lunch period from timeslot.csv rows marked is_lunch / kind='lunch' when uniform across days.
+  const lunchPeriods = [...new Set(bundle.timeslots.filter((ts) => ts.kind === 'lunch').map((ts) => ts.period))];
+  const timeslotLunchPeriod = lunchPeriods.length === 1 ? lunchPeriods[0]! : null;
+  const groupLunchOf = (g: { lunchPeriod: number | null }) => g.lunchPeriod ?? timeslotLunchPeriod ?? SCHOOL_LUNCH_PERIOD;
+  const allGroupsUseLunch = (period: number) =>
+    bundle.studentGroups.length === 0 || bundle.studentGroups.every((g) => groupLunchOf(g) === period);
+
+  // Group timeslots by period -> union openDays. Non-teaching break slots (teaching_allowed=0) are excluded;
+  // uniform lunch periods stay in time_slots so H06 blocks them and the timetable displays the lunch column.
   const slotByPeriod = new Map<number, { start: string; end: string; shift: 'day' | 'evening'; days: Set<number> }>();
   for (const ts of bundle.timeslots) {
-    if (ts.kind !== 'class') continue;
+    if (ts.kind === 'break') continue;
+    if (ts.kind === 'lunch' && !allGroupsUseLunch(ts.period)) continue;
     const prev = slotByPeriod.get(ts.period);
     if (!prev) {
       slotByPeriod.set(ts.period, {
@@ -104,6 +121,9 @@ export function buildDataset7Tables(bundle: Dataset7Bundle, scope: string) {
     unavailableSlots: null,
   }));
 
+  const totalClassSlots = bundle.timeslots.filter((ts) => ts.kind === 'class').length;
+  const defaultMaxWeekly = Math.max(DEFAULT_MAX_WEEKLY_PERIODS, totalClassSlots);
+
   const staffRows: Staff[] = bundle.teachers.map((t) => ({
     id: stableId(scope, 'staff', t.teacherCode),
     employeeCode: t.teacherCode,
@@ -114,7 +134,7 @@ export function buildDataset7Tables(bundle: Dataset7Bundle, scope: string) {
     phoneEncrypted: null,
     maxDailyPeriods: 6,
     maxConsecutive: 3,
-    maxWeeklyPeriods: t.maxWeeklyPeriods ?? 24,
+    maxWeeklyPeriods: t.maxWeeklyPeriods ?? defaultMaxWeekly,
     dayOff: null,
     availableSlots: null,
     unavailableSlots: t.unavailableSlots.length > 0 ? t.unavailableSlots : null,
@@ -129,7 +149,7 @@ export function buildDataset7Tables(bundle: Dataset7Bundle, scope: string) {
     yearNo: g.yearNo ?? 1,
     programType: 'ปกติ',
     studentCount: g.studentCount,
-    lunchPeriod: g.lunchPeriod ?? SCHOOL_LUNCH_PERIOD,
+    lunchPeriod: groupLunchOf(g),
     allowedDays: g.allowedDays ?? [1, 2, 3, 4, 5],
     allowedShift: 'day',
     unavailableSlots: g.unavailableSlots.length > 0 ? g.unavailableSlots : null,
@@ -145,7 +165,7 @@ export function buildDataset7Tables(bundle: Dataset7Bundle, scope: string) {
     theoryHours: s.theoryHours,
     practiceHours: s.practiceHours,
     credits: s.credits,
-    category: s.category ?? 'core',
+    category: inferSubjectCategory(s),
     requiredRoomTypeId: s.requiredRoomType ? ensureRt(s.requiredRoomType) : null,
     defaultSplit: splitPatternFor(Math.max(1, s.theoryHours + s.practiceHours), s.mustBeConsecutive, s.practiceHours),
     mustBeConsecutive: s.mustBeConsecutive,

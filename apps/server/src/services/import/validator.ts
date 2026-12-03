@@ -426,15 +426,18 @@ export function validateDataset7(bundle: Dataset7Bundle): Dataset7ValidationResu
   for (const t of teachers) {
     const code = key(t.teacherCode);
     if (teacherByCode.get(code) !== t) continue; // duplicate rows already reported
-    const max = t.maxWeeklyPeriods ?? DEFAULT_MAX_WEEKLY_PERIODS;
     const available = classSlots.length > 0 ? teacherAvailable(t) : Number.POSITIVE_INFINITY;
+    // When teacher.csv omits max_weekly_periods, don't cap at 24 — check against actual available slots.
+    const max = t.maxWeeklyPeriods ?? available;
     const limit = Math.min(max, available);
     const minLoad = forced.get(code) ?? 0;
     const fair = Math.round((share.get(code) ?? 0) * 10) / 10;
     if (minLoad > limit) {
       add('warning', 'TEACHER_OVERLOAD_RISK', 'teacher', t.rowNo, `ครู ${t.teacherCode} ต้องสอนอย่างน้อย ${minLoad} คาบ/สัปดาห์ (เป็นผู้สอนเพียงคนเดียวของบางวิชา) เกินขีดจำกัด ${limit} คาบ`, [
         'เพิ่มครูที่มีสิทธิ์สอนวิชาเหล่านี้ใน teach.csv เพื่อกระจายภาระงาน',
-        `ปรับคาบสูงสุดต่อสัปดาห์ของครู (ปัจจุบัน ${max}) หรือลดคาบไม่ว่างของครู`,
+        t.maxWeeklyPeriods !== null
+          ? `ปรับคาบสูงสุดต่อสัปดาห์ของครู (ปัจจุบัน ${t.maxWeeklyPeriods}) หรือลดคาบไม่ว่างของครู`
+          : `ลดภาระสอนหรือรวมกลุ่มเรียน (ปัจจุบันมีคาบเปิดสอน ${limit} คาบ/สัปดาห์)`,
       ]);
     } else if (fair > limit) {
       add('warning', 'TEACHER_OVERLOAD_RISK', 'teacher', t.rowNo, `ครู ${t.teacherCode} มีภาระงานเฉลี่ยโดยประมาณ ${fair} คาบ/สัปดาห์ เกินขีดจำกัด ${limit} คาบ (เสี่ยงจัดตารางไม่ลง)`, [
