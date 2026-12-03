@@ -399,10 +399,6 @@ export function WeeklyPage({
     const off = maps.off.get(it.offeringId);
     return off?.splitPattern?.length ? off.splitPattern : [off?.periodsPerWeek ?? it.duration];
   };
-  const partOf = (it: ScheduleItem) => {
-    const n = patternOf(it).length;
-    return n > 1 ? `${it.segmentIndex + 1}/${n}` : '';
-  };
   /** Every way to cut `d` periods into 2+ whole pieces; long blocks get the two-piece cuts and all-singles. */
   const cutsOf = (d: number): number[][] => {
     if (d > 4) return [...Array.from({ length: d - 1 }, (_, k) => [k + 1, d - k - 1]), Array(d).fill(1)];
@@ -824,7 +820,6 @@ export function WeeklyPage({
                               const off = maps.off.get(it.offeringId);
                               const s = maps.subj.get(off?.subjectId ?? '');
                               const kind = learningKindOf(s, off, it.segmentIndex);
-                              const n = off?.splitPattern?.length ?? 1;
                               const tag = weekTagOf(it);
                               const tIds = masterTeachers.get(it.id) ?? [];
                               const gIds = maps.gByOff.get(it.offeringId) ?? [];
@@ -834,7 +829,6 @@ export function WeeklyPage({
                                   className={`flex min-h-14 flex-1 flex-col items-center justify-center rounded-md border px-2 py-1 text-center text-[11px] leading-snug ${KIND_CARD[kind]}`}
                                 >
                                   <KindBadge kind={kind} />
-                                  {n > 1 && <span className="mb-0.5 rounded bg-indigo-100 px-1 text-[10px] font-bold text-indigo-800">ช่วง {it.segmentIndex + 1}/{n}</span>}
                                   {combinedOf(it.offeringId) && (
                                     <span className="mb-0.5 rounded bg-teal-100 px-1.5 text-[10px] font-semibold text-teal-800">👥 {combinedOf(it.offeringId)}</span>
                                   )}
@@ -983,14 +977,6 @@ export function WeeklyPage({
                                   className={`lift flex min-h-14 flex-1 flex-col items-center justify-center rounded-md border px-2 py-1 text-center text-[11px] leading-snug ${KIND_CARD[kind]} ${ring}`}
                                 >
                                   <KindBadge kind={kind} />
-                                  {(() => {
-                                    const n = maps.off.get(o.item.offeringId)?.splitPattern?.length ?? 1;
-                                    return n > 1 ? (
-                                      <span className="mb-0.5 rounded bg-indigo-100 px-1 text-[10px] font-bold text-indigo-800" title="ช่วงของวิชานี้ในสัปดาห์">
-                                        ช่วง {o.item.segmentIndex + 1}/{n}
-                                      </span>
-                                    ) : null;
-                                  })()}
                                   {badge && <span className={`mb-0.5 rounded px-1.5 text-[10px] font-semibold ${badge.cls}`}>{badge.text}</span>}
                                   {combinedText(o) && (
                                     <span className="mb-0.5 rounded bg-teal-100 px-1.5 text-[10px] font-semibold text-teal-800" title="กลุ่มเรียนเหล่านี้เรียนพร้อมกันในห้องเดียวกัน">
@@ -1221,7 +1207,7 @@ export function WeeklyPage({
                   {isAdmin && !selected.item.id.startsWith('tmp:') && (selected.item.duration >= 2 || canJoin(selected.item)) && (
                     <div className="anim-fade mt-3 rounded-lg border border-gold-500/60 bg-gold-100/40 p-2.5">
                       <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-800">
-                        <Scissors className="h-4 w-4 text-gold-600" /> แบ่งคาบ ({selected.item.duration} คาบติดกัน{partOf(selected.item) ? ` · ช่วง ${partOf(selected.item)}` : ''})
+                        <Scissors className="h-4 w-4 text-gold-600" /> แบ่งคาบ ({selected.item.duration} คาบติดกัน)
                       </h3>
                       {pendingFor(selected.item) ? (
                         <p className="mt-0.5 text-[11px] text-slate-600">มีคำขอของครูเกี่ยวกับคาบนี้รออนุมัติ — ตัดสินคำขอที่เมนู "อนุมัติการลา &amp; ย้ายคาบ" ก่อน จึงแบ่งหรือรวมได้</p>
@@ -1257,8 +1243,8 @@ export function WeeklyPage({
                                 const a = joinFrom(selected.item)!;
                                 const b = nextPiece(a)!;
                                 return touching(a, b)
-                                  ? `รวม ${partOf(a)} กับ ${partOf(b)} → ${a.duration + b.duration} คาบติดกัน`
-                                  : `รวม ${partOf(a)} กับ ${partOf(b)} กลับเป็นบล็อกเดียว (${a.duration + b.duration} คาบ) — ระบบหาช่องว่างให้`;
+                                  ? `รวมกับบล็อกถัดไป → ${a.duration + b.duration} คาบติดกัน`
+                                  : `รวมกับบล็อกถัดไปเป็นบล็อกเดียว (${a.duration + b.duration} คาบ) — ระบบหาช่องว่างให้`;
                               })()}
                             </button>
                           )}

@@ -23,7 +23,7 @@
       "time_slots": 8,
       "departments": 10,
       "buildings": 6,
-      "room_types": 8,
+      "room_types": 9,
       "rooms": 70,
       "staff": 120,
       "accounts": 5,
@@ -305,6 +305,12 @@
         "id": "0a702353-6bc7-52df-b2d7-6f5ef4f00db3",
         "code": "lecture_hall",
         "name": "ห้องบรรยายรวม",
+        "isLab": false
+      },
+      {
+        "id": "36b7633a-49bc-572f-814b-77b40159346d",
+        "code": "lang_chinese",
+        "name": "ห้องเรียนภาษาจีน",
         "isLab": false
       },
       {

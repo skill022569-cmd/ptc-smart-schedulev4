@@ -12,8 +12,10 @@ import {
   type ScheduleItem,
   type SlotRef,
 } from '@ptc/shared';
+import { assignSubjectRoomTypes } from './room-match';
 
 export { builtinSchedulingRules } from './builtin';
+export { assignSubjectRoomTypes, inferRoomTypeCode } from './room-match';
 
 export interface ChallengeImpactReport {
   modifiedCtx: ScheduleEvaluationContext;
@@ -351,6 +353,12 @@ export function applyChallengeRules(
         break;
       }
       case 'room_type_strict': {
+        setOverride('H05', { mode: 'hard' });
+        break;
+      }
+      case 'room_by_subject': {
+        // Subjects without a room type get theory / computer lab / Chinese room from their name and code.
+        assignSubjectRoomTypes(next);
         setOverride('H05', { mode: 'hard' });
         break;
       }

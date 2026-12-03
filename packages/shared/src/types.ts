@@ -19,6 +19,7 @@ export type AllowedShift = 'day' | 'evening' | 'both';
 export type RoomTypeCode =
   | 'theory'
   | 'lecture_hall'
+  | 'lang_chinese'
   | 'lab_com'
   | 'lab_network'
   | 'lab_ai'

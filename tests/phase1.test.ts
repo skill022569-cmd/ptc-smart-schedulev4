@@ -260,7 +260,7 @@ describe('scenarios/Q01.json', () => {
     expect(t.time_slots.reduce((n, s) => n + s.openDays.length, 0)).toBe(40);
     expect(q01.data.meta.totalSlots).toBe(40);
     expect(t.room_types.map((r) => r.code).sort()).toEqual(
-      ['activity_yard', 'dome', 'lab_ai', 'lab_com', 'lab_graphic', 'lab_network', 'lecture_hall', 'theory'],
+      ['activity_yard', 'dome', 'lab_ai', 'lab_com', 'lab_graphic', 'lab_network', 'lang_chinese', 'lecture_hall', 'theory'],
     );
     expect(t.subjects.length).toBeGreaterThanOrEqual(20);
     expect(t.course_offerings.length).toBeGreaterThanOrEqual(30);

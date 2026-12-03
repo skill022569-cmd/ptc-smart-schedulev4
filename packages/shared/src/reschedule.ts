@@ -12,7 +12,8 @@ import type { Room, ScheduleItem } from './types';
 export type RescheduleContext = Pick<
   ScheduleEvaluationContext,
   'timeSlots' | 'rooms' | 'staff' | 'studentGroups' | 'subgroups' | 'subjects' | 'offerings' | 'offeringGroups' | 'items' | 'itemTeachers'
->;
+> &
+  Partial<Pick<ScheduleEvaluationContext, 'roomTypes'>>;
 
 export interface RoomChoice {
   id: string;
@@ -111,10 +112,29 @@ function buildPlanner(ctx: RescheduleContext) {
     const n = studentsOf(it);
     return room && !room.allowMultiGroup && room.capacity < n ? `ห้อง ${room.roomCode} จุได้ ${room.capacity} คน แต่มีผู้เรียน ${n} คน` : undefined;
   };
+  const offeringById = new Map(ctx.offerings.map((o) => [o.id, o]));
+  const subjectById = new Map(ctx.subjects.map((s) => [s.id, s]));
+  const roomTypeName = new Map((ctx.roomTypes ?? []).map((t) => [t.id, t.name]));
+  /** The room type the item's subject must use (offering first, then subject); null = any room. */
+  const requiredType = (it: ScheduleItem): string | null => {
+    const off = offeringById.get(it.offeringId);
+    return off?.roomTypeId ?? (off ? subjectById.get(off.subjectId)?.requiredRoomTypeId : null) ?? null;
+  };
+  /** A subject is never put in a room of another type (theory / computer lab / Chinese room …). */
+  const typeProblem = (it: ScheduleItem, room: Room | null) => {
+    const want = requiredType(it);
+    if (!room || !want || room.roomTypeId === want) return undefined;
+    return `วิชานี้ต้องเรียนใน${roomTypeName.get(want) ?? 'ห้องประเภทที่กำหนด'} แต่ห้อง ${room.roomCode} เป็น${roomTypeName.get(room.roomTypeId) ?? 'ห้องอีกประเภท'}`;
+  };
   /** Why `it` cannot sit at (day, start) in `room` (undefined = own room), or undefined if it can. */
   const check = (it: ScheduleItem, day: number, start: number, room?: Room | null) => {
     const p = params(it, day, start, room);
-    return windowProblem(it, day, start) ?? capacityProblem(it, p.room) ?? (occ.findClashes(p)[0] ? describe(occ.findClashes(p)[0]!, '') : undefined);
+    return (
+      windowProblem(it, day, start) ??
+      typeProblem(it, p.room) ??
+      capacityProblem(it, p.room) ??
+      (occ.findClashes(p)[0] ? describe(occ.findClashes(p)[0]!, '') : undefined)
+    );
   };
   const preferredType = (it: ScheduleItem) => (it.roomId ? roomById.get(it.roomId)?.roomTypeId : undefined);
   /** Free rooms for `it` at (day, start): same room type first, then smallest that fits; shared halls always listed. */

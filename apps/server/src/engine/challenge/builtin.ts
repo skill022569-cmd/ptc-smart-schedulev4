@@ -12,6 +12,7 @@ import type { ChallengeRule, ScheduleEvaluationContext } from '@ptc/shared';
  *  5. A teacher whose load is more than their free slots (T05 in the competition data) teaches the groups that
  *     registered the same subject together in one room (combined class), so nothing is left in the tray.
  *     Applied last, after the other rules have taken slots away.
+ *  0. Every subject studies only in its kind of room (theory / computer lab / Chinese room), see room-match.ts.
  */
 const MON = 1;
 const THU = 4;
@@ -52,6 +53,9 @@ export function builtinSchedulingRules(ctx: ScheduleEvaluationContext): Challeng
     .filter((p, i, a) => a.indexOf(p) === i)
     .sort((a, b) => a - b);
   return [
+    // First, so combined classes made below keep the subject's room type.
+    rule('room-by-subject', 'room', 'room_by_subject', { all: true }, {},
+      'ทุกวิชาเรียนในห้องประเภทที่ตรงกับวิชา: ห้องเรียนทฤษฎี / ห้องปฏิบัติการคอมพิวเตอร์ / ห้องเรียนภาษาจีน', termId),
     rule('t05-fri-pm', 'teacher', 'teacher_leave', { staff_ids: ['T05'] }, { days: [FRI], periods: afternoon },
       'ครู T05 ไม่สอนวันศุกร์ตั้งแต่ 13.00 น.', termId),
     rule('r422-closed', 'room', 'room_closed', { room_ids: ['R422'] }, { days: [1, 2, 3, 4, 5, 6, 7], periods },

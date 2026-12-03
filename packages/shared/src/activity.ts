@@ -29,6 +29,7 @@ export const SCOUT_SLOT = { day: 3, period: 8 } as const;
 export const ROOM_TYPE_LABELS_TH: Record<RoomTypeCode, string> = {
   theory: 'ห้องเรียนทฤษฎี',
   lecture_hall: 'ห้องบรรยายรวม',
+  lang_chinese: 'ห้องเรียนภาษาจีน',
   lab_com: 'ห้องปฏิบัติการคอมพิวเตอร์',
   lab_network: 'ห้องปฏิบัติการเครือข่าย',
   lab_ai: 'ห้องปฏิบัติการปัญญาประดิษฐ์',

@@ -3,7 +3,8 @@
  * (no manual pre-conversion required): parser, Data Check validator, and table builder.
  */
 import { describe, expect, it } from 'vitest';
-import type { Dataset7Files } from '../packages/shared/src';
+import { createEvaluationContext, type Dataset7Files } from '../packages/shared/src';
+import { applyChallengeRules, builtinSchedulingRules, runAgenticPipeline } from '../apps/server/src/engine';
 import {
   DEFAULT_ROOM_CAPACITY,
   normalizeRoomType,
@@ -305,7 +306,7 @@ describe('Competition 7-CSV direct import', () => {
   it('computes register periods_per_week from theory+practice, parses CRLF teach.csv, and maps Thai room types with default capacity 100', () => {
     expect(normalizeRoomType('ห้องเรียนทฤษฎี')).toBe('theory');
     expect(normalizeRoomType('ห้องปฏิบัติการคอมพิวเตอร์')).toBe('lab_com');
-    expect(normalizeRoomType('ห้องเรียนภาษาจีน')).toBe('theory');
+    expect(normalizeRoomType('ห้องเรียนภาษาจีน')).toBe('lang_chinese');
 
     const bundle = parseDataset7(competitionFiles());
     // register.csv periods_per_week = theory_hours + practice_hours
@@ -320,7 +321,7 @@ describe('Competition 7-CSV direct import', () => {
 
     // rooms: Thai room_type mapped + default capacity 100
     expect(bundle.rooms.every((rm) => rm.capacity === DEFAULT_ROOM_CAPACITY)).toBe(true);
-    expect(bundle.rooms.find((rm) => rm.roomCode === 'R423')?.roomType).toBe('theory');
+    expect(bundle.rooms.find((rm) => rm.roomCode === 'R423')?.roomType).toBe('lang_chinese');
     expect(bundle.rooms.find((rm) => rm.roomCode === 'R542')?.roomType).toBe('lab_com');
     expect(bundle.rooms.find((rm) => rm.roomCode === 'R401')?.roomType).toBe('theory');
   });
@@ -362,6 +363,73 @@ describe('Competition 7-CSV direct import', () => {
 
     // Rooms have capacity 100 and mapped room types
     expect(t.rooms.every((r) => r.capacity === 100)).toBe(true);
-    expect(t.roomTypes.map((rt) => rt.code).sort()).toEqual(['lab_com', 'theory']);
+    expect(t.roomTypes.map((rt) => rt.code).sort()).toEqual(['lab_com', 'lang_chinese', 'theory']);
   });
+});
+
+describe('Built-in rule: each subject only in its kind of room', () => {
+  const contextOf = () => {
+    const t = buildDataset7Tables(parseDataset7(competitionFiles()), 'room-match');
+    return createEvaluationContext(
+      {
+        terms: [t.term],
+        time_slots: t.timeSlots,
+        departments: t.departments,
+        buildings: t.buildings,
+        room_types: t.roomTypes,
+        rooms: t.rooms,
+        staff: t.staff,
+        student_groups: t.studentGroups,
+        subjects: t.subjects,
+        course_offerings: t.offerings,
+        offering_groups: t.offeringGroups,
+        offering_teachers: t.offeringTeachers,
+        teacher_subject_eligibility: t.eligibilities,
+        constraint_configs: [],
+      },
+      { profileName: 'competition' },
+    );
+  };
+
+  it('gives every subject theory, computer lab or the Chinese room', () => {
+    const ruled = applyChallengeRules(contextOf(), builtinSchedulingRules(contextOf()));
+    const code = new Map(ruled.roomTypes.map((rt) => [rt.id, rt.code]));
+    const typeOf = (subjectCode: string) => code.get(ruled.subjects.find((s) => s.subjectCode === subjectCode)!.requiredRoomTypeId ?? '');
+    expect(ruled.overrides?.H05?.mode).toBe('hard');
+    expect(ruled.subjects.every((s) => s.requiredRoomTypeId)).toBe(true);
+    expect(typeOf('20000-1222')).toBe('lang_chinese'); // ภาษาจีนเพื่อการสื่อสาร
+    expect(typeOf('30000-1221')).toBe('lang_chinese'); // การสนทนาภาษาจีน
+    expect(typeOf('31901-2005')).toBe('lab_com'); // Back-End
+    expect(typeOf('31901-2015')).toBe('lab_com'); // โครงงาน IT (practice only)
+    expect(typeOf('21901-2005')).toBe('lab_com'); // คณิตศาสตร์คอมพิวเตอร์
+    expect(typeOf('20000-1502')).toBe('theory'); // ประวัติศาสตร์
+    expect(typeOf('30000-1401')).toBe('theory'); // คณิตศาสตร์และสถิติ
+    expect(typeOf('21906-2001')).toBe('lab_com'); // IT subject, theory hours only: still a computer subject
+    expect(typeOf('20000-1205')).toBe('theory'); // ภาษาอังกฤษอินเทอร์เน็ต (วิชาสามัญ)
+    expect(typeOf('20000-2002')).toBe('theory'); // ลูกเสือ (no activity yard in this college)
+  });
+
+  it('the automatic timetable puts every period in a room of the right type with no Hard violation', () => {
+    const ctx = contextOf();
+    const ruled = applyChallengeRules(ctx, builtinSchedulingRules(ctx));
+    let best = runAgenticPipeline({ ctx: ruled, algorithm: 'csp_ga', seed: 2026, maxIterations: 16, timeLimitSec: 45, versionId: 'ver:room' });
+    for (let seed = 2027; seed < 2030 && best.report.hardCount > 0; seed++) {
+      const next = runAgenticPipeline({ ctx: ruled, algorithm: 'csp_ga', seed, maxIterations: 16, timeLimitSec: 45, versionId: 'ver:room' });
+      if (next.report.hardCount < best.report.hardCount) best = next;
+    }
+    expect(best.report.hardCount).toBe(0);
+    expect(best.qualitySummary.scheduleCompleteness.unplacedCount).toBe(0);
+
+    const roomType = new Map(ruled.rooms.map((r) => [r.id, r.roomTypeId]));
+    const offering = new Map(ruled.offerings.map((o) => [o.id, o]));
+    const subject = new Map(ruled.subjects.map((s) => [s.id, s]));
+    const placed = best.items.filter((i) => i.status !== 'unplaced_tray');
+    expect(placed.length).toBeGreaterThan(0);
+    for (const it of placed) {
+      const o = offering.get(it.offeringId)!;
+      const want = o.roomTypeId ?? subject.get(o.subjectId)!.requiredRoomTypeId;
+      expect(it.roomId, `${subject.get(o.subjectId)!.subjectCode} has no room`).toBeTruthy();
+      expect(roomType.get(it.roomId!), `${subject.get(o.subjectId)!.subjectCode} in ${it.roomId}`).toBe(want);
+    }
+  }, 240_000);
 });
