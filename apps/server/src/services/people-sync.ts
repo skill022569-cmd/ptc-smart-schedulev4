@@ -3,10 +3,10 @@
  * `people-sync.service.ts` loads the state, applies the plan and writes the audit log.
  *
  * Students in a group the new data no longer has:
- *  - removed when they only came from an earlier import (the audit log keeps every removed row, so nothing is
- *    lost; the backup .zip/.xlsx also has them);
- *  - kept with no group ("ไม่มีกลุ่มเรียน") when a login account points at them or an admin / self-registration
- *    added them, so no account is left pointing at nobody and an admin can move them to a new group.
+ *  - removed when they came from a file (the 7-file import or a student list file) and no account uses them
+ *    (the audit log keeps every removed row, so nothing is lost; the backup .zip/.xlsx also has them);
+ *  - kept with no group ("ไม่มีกลุ่มเรียน") when a login account points at them or an admin added them one by one
+ *    / self-registered, so no account is left pointing at nobody and an admin can move them to a new group.
  * ฝ่ายวิชาการ: rows that came from the previous import (or, for rows saved before the source was recorded, whose
  * code was a teacher.csv staff code) leave with it, unless the new teacher.csv still has the code or an account
  * points at them. People added on the ฝ่ายวิชาการ page or by self-registration always stay.

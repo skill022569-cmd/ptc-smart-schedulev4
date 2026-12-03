@@ -103,6 +103,15 @@ function combineSameSubject(
   }
   const groupsOf = new Map<string, string[]>();
   for (const og of next.offeringGroups) groupsOf.set(og.offeringId, [...(groupsOf.get(og.offeringId) ?? []), og.groupId]);
+  // Offerings without assigned teachers (competition register.csv has none) use teach.csv eligibility.
+  const eligibleFor = (subjectId: string, groupIds: readonly string[]): string[] =>
+    [
+      ...new Set(
+        next.eligibilities
+          .filter((e) => e.subjectId === subjectId && (e.groupId == null || groupIds.includes(e.groupId)))
+          .map((e) => e.staffId),
+      ),
+    ];
 
   const subjectById = new Map(next.subjects.map((s) => [s.id, s]));
   const buckets = new Map<string, string[]>();
@@ -110,7 +119,8 @@ function combineSameSubject(
     if (o.termId !== next.term.id || o.offeringType === 'split' || o.offeringType === 'elective_section') continue;
     // Homeroom stays per group: each class meets its advisor on its own.
     if (isHomeroomSubject(subjectById.get(o.subjectId))) continue;
-    const teachers = [...(teachersOf.get(o.id) ?? [])].sort();
+    const assigned = teachersOf.get(o.id) ?? [];
+    const teachers = [...(assigned.length > 0 ? assigned : eligibleFor(o.subjectId, groupsOf.get(o.id) ?? []))].sort();
     if (teachers.length === 0) continue;
     if (!target.all && staffKeys.size > 0 && !teachers.some((t) => staffMatch.has(t))) continue;
     if (!target.all && subjectKeys.size > 0 && !subjectMatch.has(o.subjectId)) continue;

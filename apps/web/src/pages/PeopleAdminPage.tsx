@@ -194,7 +194,12 @@ function PeoplePanel({ kind }: { kind: Kind }) {
   };
   const importCsv = (csv: string, what: string) =>
     run(async () => {
-      if (kind !== 'teacher') return `${what}: ${(await api.importDirectory(kind, csv)).count.toLocaleString('th-TH')} รายการ`;
+      // A student list file follows the groups of the 7-file data (a student whose group leaves is removed
+      // on the next import unless an account uses them); ฝ่ายวิชาการ lists are not part of that data.
+      if (kind !== 'teacher') {
+        const source = kind === 'student' ? 'import' : 'manual';
+        return `${what}: ${(await api.importDirectory(kind, csv, source)).count.toLocaleString('th-TH')} รายการ`;
+      }
       const r = await api.importTeachers(csv);
       return `${what}: เพิ่มครูใหม่ ${r.added} คน · ปรับข้อมูลครูเดิม ${r.updated} คน`;
     });

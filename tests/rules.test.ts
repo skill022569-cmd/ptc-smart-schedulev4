@@ -94,6 +94,14 @@ describe('Saved scheduling rules', () => {
     expect(ruled.offerings.filter((o) => o.subjectId === 'SUB_TH')).toHaveLength(1);
   });
 
+  it('uses teach.csv eligibility when offerings have no assigned teacher', () => {
+    const w = world().only('O_TH_G1', 'O_TH_G2');
+    w.ctx.offeringTeachers = [];
+    const ruled = applyChallengeRules(w.ctx, [rule('combine_same_subject', { staff_ids: ['T1'] }, {})]);
+    expect(ruled.offerings).toHaveLength(1);
+    expect(ruled.offeringGroups.map((og) => og.groupId).sort()).toEqual(['G1', 'G2']);
+  });
+
   it('only merges offerings of the targeted teacher', () => {
     const w = world().only('O_TH_G1', 'O_TH_G2');
     const ruled = applyChallengeRules(w.ctx, [rule('combine_same_subject', { staff_ids: ['T2'] }, {})]);
